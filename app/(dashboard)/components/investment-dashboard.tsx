@@ -6,6 +6,8 @@ import { vietnamToday } from "@/lib/vietnam-date";
 import { formatDisplayDate } from "@/lib/display-date";
 import { DateField } from "./date-field";
 import { Icon, IconName } from "./icons";
+import { assetPresentValue } from "@/lib/investment-value";
+import { MonthlyAssetHistory } from "./monthly-asset-history";
 
 type AssetType =
   | "GOLD"
@@ -123,24 +125,6 @@ function isZeroPnlType(type: AssetType) {
 
 function effectiveUnitPrice(item: { type: AssetType; purchasePrice: number; currentPrice: number }) {
   return item.currentPrice > 0 ? item.currentPrice : item.purchasePrice;
-}
-
-function assetPresentValue(item: Investment) {
-  if (item.type === "DEBT") {
-    return -(effectiveUnitPrice(item) * item.quantity);
-  }
-  if (item.type === "DEBT_INTEREST") {
-    return 0;
-  }
-  if (item.type === "SAVING" && item.interestRate && item.term) {
-    const pnl = (item.purchasePrice * item.quantity) * (item.interestRate / 100) / 12 * Number(item.term);
-    return item.purchasePrice * item.quantity + pnl;
-  }
-  // For OTHER / REAL_ESTATE / OVERDRAFT_REPAY / CAKE_BONUS / COMMISSION: net value = currentPrice - purchasePrice
-  if (item.type === "OTHER" || item.type === "REAL_ESTATE" || item.type === "OVERDRAFT_REPAY" || item.type === "CAKE_BONUS" || item.type === "COMMISSION") {
-    return (item.currentPrice - item.purchasePrice) * item.quantity;
-  }
-  return effectiveUnitPrice(item) * item.quantity;
 }
 
 function assetCostValue(item: Investment) {
@@ -572,169 +556,7 @@ function InvestmentDonut({
   );
 }
 
-// ─── Monthly Line Chart Component ───────────────────────────────────────────
-
-function MonthlyLineChart({
-  investments,
-}: {
-  investments: Investment[];
-}) {
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-
-  const data = useMemo(() => {
-    if (investments.length === 0) return [];
-
-    // Build months from 2025-01 to current month
-    const now = new Date();
-    const endYear = now.getFullYear();
-    const endMonth = now.getMonth() + 1; // 1-based
-    const startYear = 2025;
-    const startMonth = 1;
-
-    const result: Array<{ key: string; label: string; value: number }> = [];
-
-    let y = startYear;
-    let m = startMonth;
-    while (y < endYear || (y === endYear && m <= endMonth)) {
-      const monthStr = m.toString().padStart(2, "0");
-      const maxDate = `${y}-${monthStr}-31`;
-      let total = 0;
-      for (const inv of investments) {
-        if (inv.date <= maxDate) {
-          total += assetPresentValue(inv);
-        }
-      }
-      const shortYear = String(y).slice(2);
-      result.push({ key: `${y}-${monthStr}`, label: `T${m}/${shortYear}`, value: total });
-      m++;
-      if (m > 12) { m = 1; y++; }
-    }
-    return result;
-  }, [investments]);
-
-  if (investments.length === 0 || data.length === 0) {
-    return <div className="grid h-48 place-items-center text-slate-400 italic">Chưa có dữ liệu</div>;
-  }
-
-  const maxVal = Math.max(...data.map((d) => d.value), 1);
-  const count = data.length;
-
-  // Chart area dimensions
-  const W = Math.max(600, count * 48);
-  const H = 240;
-  const PL = 50;
-  const PR = 20;
-  const PT = 24;
-  const PB = 32;
-  const chartW = W - PL - PR;
-  const chartH = H - PT - PB;
-
-  // Map data to SVG coordinates (Y starts from 0)
-  const divisor = count > 1 ? count - 1 : 1;
-  const points = data.map((d, i) => ({
-    x: PL + (i / divisor) * chartW,
-    y: PT + chartH - (d.value / maxVal) * chartH,
-    ...d,
-  }));
-
-  // Build polyline path
-  const linePath = points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" ");
-  const areaPath = `${linePath} L${points[points.length - 1].x},${PT + chartH} L${points[0].x},${PT + chartH} Z`;
-
-  // Y-axis grid lines
-  const yTicks = [0, 0.25, 0.5, 0.75, 1];
-
-  // Show every label if <= 12 months, otherwise skip some
-  const labelEvery = count <= 12 ? 1 : count <= 24 ? 2 : 3;
-  const hitWidth = Math.max(16, Math.min(40, chartW / count));
-
-  return (
-    <div className="relative w-full overflow-x-auto">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto" style={{ minHeight: 220, minWidth: Math.max(500, count * 40) }}>
-        <defs>
-          <linearGradient id="line-area-grad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#818cf8" stopOpacity="0.25" />
-            <stop offset="100%" stopColor="#818cf8" stopOpacity="0.02" />
-          </linearGradient>
-          <linearGradient id="line-stroke-grad" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#6366f1" />
-            <stop offset="50%" stopColor="#8b5cf6" />
-            <stop offset="100%" stopColor="#a78bfa" />
-          </linearGradient>
-        </defs>
-
-        {/* Y-axis grid lines + labels */}
-        {yTicks.map((t) => {
-          const y = PT + chartH - t * chartH;
-          return (
-            <g key={t}>
-              <line x1={PL} y1={y} x2={W - PR} y2={y} stroke="#e2e8f0" strokeWidth="1" strokeDasharray={t > 0 ? "4 3" : "0"} />
-              <text x={PL - 6} y={y + 4} textAnchor="end" className="text-[10px] fill-slate-400 font-medium">
-                {formatShortCurrency(maxVal * t)}
-              </text>
-            </g>
-          );
-        })}
-
-        {/* Area fill */}
-        <path d={areaPath} fill="url(#line-area-grad)" />
-
-        {/* Line */}
-        <path d={linePath} fill="none" stroke="url(#line-stroke-grad)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-
-        {/* Data points + X labels */}
-        {points.map((p, i) => (
-          <g key={i}>
-            {/* X-axis label (skip some if too many) */}
-            {i % labelEvery === 0 && (
-              <text x={p.x} y={H - 8} textAnchor="middle" className="text-[9px] fill-slate-500 font-semibold">
-                {p.label}
-              </text>
-            )}
-
-            {/* Hover hit area */}
-            <rect
-              x={p.x - hitWidth / 2} y={PT} width={hitWidth} height={chartH}
-              fill="transparent"
-              onMouseEnter={() => setHoverIdx(i)}
-              onMouseLeave={() => setHoverIdx(null)}
-              style={{ cursor: "pointer" }}
-            />
-
-            {/* Vertical guide line on hover */}
-            {hoverIdx === i && (
-              <line x1={p.x} y1={PT} x2={p.x} y2={PT + chartH} stroke="#a78bfa" strokeWidth="1" strokeDasharray="3 3" opacity="0.5" />
-            )}
-
-            {/* Dot */}
-            <circle
-              cx={p.x} cy={p.y} r={hoverIdx === i ? 5 : 3}
-              fill={hoverIdx === i ? "#6366f1" : "#818cf8"}
-              stroke="white" strokeWidth="2"
-              className="transition-all duration-150"
-            />
-
-            {/* Value label on hover */}
-            {hoverIdx === i && (
-              <g>
-                <rect
-                  x={p.x - 44} y={p.y - 30}
-                  width={88} height={24} rx={6}
-                  fill="#1e1b4b" opacity="0.92"
-                />
-                <text x={p.x} y={p.y - 14} textAnchor="middle" className="text-[10px] fill-white font-bold">
-                  {p.label}: {formatShortCurrency(p.value)}
-                </text>
-              </g>
-            )}
-          </g>
-        ))}
-      </svg>
-    </div>
-  );
-}
-
-// ─── Gold Monthly Bar Chart Component ───────────────────────────────────────
+// ─── Gold Monthly Chart Component ───────────────────────────────────────────
 
 function GoldMonthlyBarChart({ data }: { data: Investment[] }) {
   // Extract all years from gold data
@@ -2385,9 +2207,9 @@ export function InvestmentDashboard() {
           <Card className="p-5">
             <div className="mb-5">
               <h2 className="text-xl font-bold text-slate-950">Tổng tài sản theo tháng</h2>
-              <p className="mt-1 text-sm text-slate-500">Tổng giá trị tài sản tích lũy theo tháng mua/gửi.</p>
+              <p className="mt-1 text-sm text-slate-500">Tự chốt ngày 1 hằng tháng theo giờ Việt Nam, dùng giá tài sản đã lưu. Các mốc đã chốt giữ nguyên.</p>
             </div>
-            <MonthlyLineChart investments={investments} />
+            <MonthlyAssetHistory />
           </Card>
 
           {/* Donut chart */}

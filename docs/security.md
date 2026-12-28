@@ -33,6 +33,14 @@ Sessions expire 1 hour after login. The signed token `exp` and browser cookie `m
 
 ## Middleware vs real gates
 
+Monthly asset cron: `GET /api/cron/asset-snapshots` calls
+`requireApiAccess(request, "investments", { cronOnly: true })`. This opt-in mode
+requires an exact `Authorization: Bearer <CRON_SECRET>` match and never accepts
+a session cookie as cron authentication. Missing configuration fails closed (503);
+invalid or missing credentials return 401 before database access. Normal API calls
+keep their existing session and menu checks; the cron secret cannot read other APIs.
+The read-only history API requires the `investments` menu permission.
+
 `middleware.ts` only checks that the session **cookie exists**, not signature validity. Real protection is:
 
 1. Dashboard layout + `requirePageAccess`

@@ -20,6 +20,10 @@ Source of truth: `lib/auth.ts`, `docs/security.md`.
 
 ## Permission keys
 
+- Scheduled asset capture uses the explicit `requireApiAccess(..., { cronOnly: true })`
+  overload. It accepts only the server-side `CRON_SECRET` bearer token, fails closed
+  if unset, and does not grant session or menu access to other routes.
+
 Use `MenuKey` values from `lib/menu.ts`. New screens need a key + nav entry + matcher path when applicable.
 
 ## UX note

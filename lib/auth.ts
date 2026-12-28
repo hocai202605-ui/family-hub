@@ -168,7 +168,22 @@ export async function requirePageAccess(menuKey: MenuKey) {
   return user;
 }
 
-export async function requireApiAccess(request: NextRequest, menuKey?: MenuKey) {
+type ApiAccessResult = { user: AuthUser } | { response: NextResponse };
+type CronAccessResult = { cron: true } | { response: NextResponse };
+
+export function requireApiAccess(request: NextRequest, menuKey?: MenuKey): Promise<ApiAccessResult>;
+export function requireApiAccess(request: NextRequest, menuKey: MenuKey, options: { cronOnly: true }): Promise<CronAccessResult>;
+export async function requireApiAccess(request: NextRequest, menuKey?: MenuKey, options?: { cronOnly: true }): Promise<ApiAccessResult | CronAccessResult> {
+  if (options?.cronOnly) {
+    const secret = process.env.CRON_SECRET;
+    if (!secret) {
+      return { response: NextResponse.json({ error: "Cron is not configured." }, { status: 503 }) };
+    }
+    if (!safeEqual(request.headers.get("authorization") || "", `Bearer ${secret}`)) {
+      return { response: NextResponse.json({ error: "Authentication required." }, { status: 401 }) };
+    }
+    return { cron: true };
+  }
   const user = await getCurrentUserFromRequest(request);
 
   if (!user) {

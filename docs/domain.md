@@ -49,6 +49,20 @@ Household-global `ExpenseJar` rows (`NEC` 55%, `LTSS` 10%, `EDU` 10%, `PLAY` 10%
 - Fund types: `FUND_DCDS` (CCQ CP DCDS, daily NAV), `FUND_ETF_VN30` (E1VFVN30 last price)
 - `DEBT_INTEREST` (Trả nợ lãi vay) is not included in net assets or PnL
 
+### Monthly asset history
+
+- `MonthlyAssetSnapshot` stores one immutable household total per `YYYY-MM`,
+  in integer VND (`BigInt`), with the actual capture time and investment count.
+- Vercel invokes `/api/cron/asset-snapshots` at `0 0 1 * *` UTC: day 1 at
+  07:00 Vietnam time. The handler only captures on day 1 in Vietnam.
+- Valuation shares `lib/investment-value.ts` with the live asset total, including
+  existing debt, savings-interest and other-asset rules. It uses saved prices,
+  not a new market-price fetch, and excludes future-dated investments.
+- Repeated deliveries cannot overwrite an existing month. Old months are not
+  reconstructed using current prices. Missing months stay missing; comparisons
+  use the previous recorded snapshot. A previous total of zero has no percentage.
+- History is independent of later edits/deletions of investments and redeploys.
+
 ### Travel (household-wide, menuKey `travel.overview`)
 
 - 34 tỉnh/thành is a **static catalog** (`lib/travel/provinces.ts`, GSO codes) — not a DB table

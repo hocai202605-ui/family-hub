@@ -186,6 +186,16 @@ model Investment {
   @@map("investments")
 }
 
+/// Immutable household net assets captured on the first calendar day in Vietnam.
+model MonthlyAssetSnapshot {
+  month           String   @id
+  totalAssets     BigInt
+  investmentCount Int
+  capturedAt      DateTime @default(now())
+
+  @@map("monthly_asset_snapshots")
+}
+
 /// Household-global stock symbol options for investment entry dropdowns.
 model StockSymbol {
   id        Int      @id @default(autoincrement())

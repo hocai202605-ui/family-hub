@@ -377,10 +377,10 @@ function Badge({ children, className }: { children: ReactNode; className?: strin
   );
 }
 
-function Progress({ value, className }: { value: number; className?: string }) {
+function Progress({ value, className, colorClass = "bg-emerald-500" }: { value: number; className?: string; colorClass?: string }) {
   return (
     <div className={cn("h-2.5 overflow-hidden rounded-full bg-slate-100", className)}>
-      <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${Math.min(Math.max(value, 0), 100)}%` }} />
+      <div className={cn("h-full rounded-full transition-all", colorClass)} style={{ width: `${Math.min(Math.max(value, 0), 100)}%` }} />
     </div>
   );
 }
@@ -589,6 +589,7 @@ export function ExpenseDashboard({
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<Category | "all">("all");
   const [memberFilter, setMemberFilter] = useState<FamilyMember | "all">("all");
+  const [creatorFilter, setCreatorFilter] = useState("");
   const [dateFilter, setDateFilter] = useState("");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [form, setForm] = useState<ExpenseForm>(() => createEmptyForm(defaultMember));
@@ -726,8 +727,9 @@ export function ExpenseDashboard({
   
   const totalExpense = useMemo(() => monthlyExpenses.reduce((sum, item) => sum + item.amount, 0), [monthlyExpenses]);
   const remainingBudget = monthlyBudget - totalExpense;
-  const budgetUsedPercent =
-    monthlyBudget > 0 ? Math.round((totalExpense / monthlyBudget) * 100) : totalExpense > 0 ? 100 : 0;
+  const budgetUsage = monthlyBudget > 0 ? (totalExpense / monthlyBudget) * 100 : totalExpense > 0 ? Infinity : 0;
+  const budgetUsedPercent = Number.isFinite(budgetUsage) ? Math.round(budgetUsage) : 100;
+  const budgetColor = budgetUsage > 100 ? "bg-rose-500" : budgetUsage > 80 ? "bg-amber-500" : "bg-emerald-500";
   const budgetDraftInWords = useMemo(() => moneyInVietnamese(budgetDraft), [budgetDraft]);
   const dateFilterBounds = useMemo(() => monthDateBounds(selectedMonth), [selectedMonth]);
 
@@ -758,12 +760,20 @@ export function ExpenseDashboard({
     [categories, monthlyExpenses],
   );
 
+  useEffect(() => { setCreatorFilter(""); }, [selectedMonth]);
+
+  const creators = useMemo(
+    () => Array.from(new Set(monthlyExpenses.map((item) => creatorLabel(item.createdBy)))).sort((a, b) => a.localeCompare(b, "vi")),
+    [monthlyExpenses],
+  );
+
   const filteredExpenses = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
 
     return monthlyExpenses
       .filter((item) => categoryFilter === "all" || item.category === categoryFilter)
       .filter((item) => memberFilter === "all" || item.member === memberFilter)
+      .filter((item) => !creatorFilter || creatorLabel(item.createdBy) === creatorFilter)
       .filter((item) => !dateFilter || isSelectedDate(item.date, dateFilter))
       .filter((item) => {
         if (!normalizedQuery) {
@@ -778,7 +788,7 @@ export function ExpenseDashboard({
         );
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [categoryFilter, dateFilter, memberFilter, monthlyExpenses, query, getCategoryMeta]);
+  }, [categoryFilter, creatorFilter, dateFilter, memberFilter, monthlyExpenses, query, getCategoryMeta]);
 
   const filteredExpenseIds = useMemo(() => filteredExpenses.map((item) => item.id), [filteredExpenses]);
 
@@ -1041,117 +1051,35 @@ export function ExpenseDashboard({
   }
 
   return (
-    <div className="flex w-full flex-col gap-6 px-2.5 py-4 sm:py-5">
+    <div className="flex w-full flex-col gap-3 px-2.5 py-2">
       <NoticeToast notice={notice} onClose={() => setNotice(null)} />
-      <header className="flex flex-col gap-5 rounded-lg border border-amber-100 bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between">
-        <div>
-          <p className="text-sm font-semibold text-amber-700">Daily Expense Management</p>
-          <h1 className="mt-2 text-3xl font-bold tracking-normal text-slate-950 md:text-4xl">Quản lý chi tiêu hằng ngày</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-            Theo dõi chi tiêu, ngân sách và phân tích dòng tiền ra trong tháng.
-          </p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-[auto] sm:items-end">
-          <Field id="selected-month" label="Chọn tháng">
-            <input
-              className={cn(inputClass(), "w-full sm:w-44")}
-              id="selected-month"
-              onChange={(event) => setSelectedMonth(event.target.value || selectedMonth)}
-              type="month"
-              value={selectedMonth}
-            />
-          </Field>
-        </div>
-      </header>
-
-      <section className="grid gap-4 md:grid-cols-2">
-        <Card className="p-5">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-slate-500">Tổng chi tháng này</p>
-              <p className="mt-3 text-2xl font-bold text-slate-950">{currency(totalExpense)}</p>
-            </div>
-            <div className="grid h-11 w-11 place-items-center rounded-md bg-rose-50 text-rose-600">
-              <Icon name="wallet" />
-            </div>
-          </div>
-          <p className="mt-4 text-sm text-slate-500">
-            {monthlyExpenses.length} giao dịch trong tháng {monthLabel(selectedMonth)}
-          </p>
-        </Card>
-
-        <Card className="p-5">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-slate-500">
-                {remainingBudget < 0 ? "Đã vượt hạn mức" : "Hạn mức còn lại"}
-              </p>
-              <p
-                className={cn(
-                  "mt-3 text-2xl font-bold",
-                  remainingBudget < 0 ? "text-rose-600" : "text-amber-700",
-                )}
-              >
-                {currency(remainingBudget)}
-              </p>
-            </div>
-            <div className="flex flex-col items-end gap-2">
-              <Badge
-                className={
-                  remainingBudget < 0
-                    ? "bg-rose-50 text-rose-700 ring-rose-100"
-                    : "bg-amber-50 text-amber-700 ring-amber-100"
-                }
-              >
-                {budgetUsedPercent}% đã dùng
-              </Badge>
-              <Button
-                className="h-9 px-3 text-xs"
-                onClick={openBudgetDialog}
-                type="button"
-                variant="secondary"
-              >
-                <Icon className="h-3.5 w-3.5" name="edit" />
-                Sửa hạn mức
-              </Button>
-            </div>
-          </div>
-          <Progress className="mt-5" value={budgetUsedPercent} />
-          <p className="mt-3 text-sm text-slate-500">
-            Ngân sách tháng: {currency(monthlyBudget)}
-            {remainingBudget < 0 ? (
-              <span className="ml-1 font-medium text-rose-600">
-                · vượt {currency(Math.abs(remainingBudget))}
-              </span>
-            ) : null}
-          </p>
-        </Card>
-
-      </section>
-
-      <div className="grid gap-6 xl:grid-cols-[2fr_1fr] xl:items-start">
+      <div className="grid gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] xl:items-start">
         <Card className="min-w-0 overflow-hidden">
-          <div className="flex flex-col gap-4 border-b border-slate-100 p-5">
+          <div className="flex flex-col gap-3 border-b border-slate-100 p-3">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <h2 className="text-xl font-bold text-slate-950">Giao dịch hằng ngày</h2>
-              <Button className="w-full bg-emerald-600 text-white hover:bg-emerald-700 sm:w-fit" disabled={isSaving} onClick={openCreateDialog}>
-                <Icon className="h-4 w-4" name="plus" />
-                Thêm khoản chi
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-sm font-medium text-slate-600" htmlFor="selected-month">Chọn tháng</label>
+                <input className={cn(inputClass(), "w-40")} id="selected-month" onChange={(event) => setSelectedMonth(event.target.value || selectedMonth)} type="month" value={selectedMonth} />
+                <Button className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={isSaving} onClick={openCreateDialog}>
+                  <Icon className="h-4 w-4" name="plus" />
+                  Thêm khoản chi
+                </Button>
+              </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               {expenseByMember.map((item) => {
                 const meta = memberMeta[item.member];
                 return (
-                  <div className={cn("rounded-lg border border-slate-100 p-3 ring-1 ring-inset", meta.badge)} key={item.member}>
+                  <div className={cn("rounded-lg border border-slate-100 px-3 py-2 ring-1 ring-inset", meta.badge)} key={item.member}>
                     <div className="flex items-center gap-2">
                       <span className={cn("h-2.5 w-2.5 rounded-full", meta.dot)} />
                       <p className="text-xs font-semibold uppercase tracking-wide">
                         {meta.label} · {meta.role}
                       </p>
                     </div>
-                    <p className="mt-2 text-lg font-bold text-slate-950">{currency(item.amount)}</p>
+                    <p className="mt-1 text-lg font-bold text-slate-950">{currency(item.amount)}</p>
                     <p className="mt-1 text-xs text-slate-600">
                       {item.count} giao dịch · {item.percent}% tổng chi
                     </p>
@@ -1160,8 +1088,23 @@ export function ExpenseDashboard({
               })}
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_auto_auto_auto]">
-              <div className="relative">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                <span className="text-slate-600">Tổng chi tháng này <strong className="text-slate-950">{currency(totalExpense)}</strong></span>
+                <span className="text-slate-600">Hạn mức <strong className="text-slate-950">{currency(monthlyBudget)}</strong></span>
+                <span className={cn("font-semibold", remainingBudget < 0 ? "text-rose-600" : "text-emerald-700")}>
+                  {remainingBudget < 0 ? "Vượt hạn mức" : "Còn lại"}: {currency(remainingBudget)}
+                </span>
+                <Badge className={budgetUsage > 100 ? "bg-rose-50 text-rose-700 ring-rose-100" : budgetUsage > 80 ? "bg-amber-50 text-amber-700 ring-amber-100" : "bg-emerald-50 text-emerald-700 ring-emerald-100"}>{budgetUsedPercent}% đã dùng</Badge>
+                <Button className="h-8 px-2 text-xs" onClick={openBudgetDialog} variant="secondary">
+                  <Icon className="h-3.5 w-3.5" name="edit" /> Sửa hạn mức
+                </Button>
+              </div>
+              <Progress className="mt-2 h-1.5" colorClass={budgetColor} value={budgetUsage} />
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:flex lg:overflow-x-auto">
+              <div className="relative lg:min-w-[150px] lg:flex-1">
                 <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
                   <Icon className="h-4 w-4" name="search" />
                 </span>
@@ -1169,14 +1112,14 @@ export function ExpenseDashboard({
               </div>
               <input
                 aria-label="Lọc theo ngày"
-                className={cn(inputClass(), "w-full sm:w-40")}
+                className={cn(inputClass(), "w-full lg:w-36 lg:shrink-0")}
                 max={dateFilterBounds.max}
                 min={dateFilterBounds.min}
                 onChange={(event) => setDateFilter(event.target.value)}
                 type="date"
                 value={dateFilter}
               />
-              <select className={cn(inputClass(), "w-full sm:w-40")} onChange={(event) => setCategoryFilter(event.target.value as Category | "all")} value={categoryFilter}>
+              <select className={cn(inputClass(), "w-full lg:w-36 lg:shrink-0")} onChange={(event) => setCategoryFilter(event.target.value as Category | "all")} value={categoryFilter}>
                 <option value="all">Tất cả danh mục</option>
                 {categories.map((category) => (
                   <option key={category.id} value={category.id}>
@@ -1184,13 +1127,17 @@ export function ExpenseDashboard({
                   </option>
                 ))}
               </select>
-              <select className={cn(inputClass(), "w-full sm:w-44")} onChange={(event) => setMemberFilter(event.target.value as FamilyMember | "all")} value={memberFilter}>
-                <option value="all">Tất cả người</option>
+              <select className={cn(inputClass(), "w-full lg:w-36 lg:shrink-0")} onChange={(event) => setMemberFilter(event.target.value as FamilyMember | "all")} value={memberFilter}>
+                <option value="all">Tất cả người chi</option>
                 {familyMembers.map((member) => (
                   <option key={member} value={member}>
                     {memberMeta[member].label} - {memberMeta[member].role}
                   </option>
                 ))}
+              </select>
+              <select aria-label="Lọc theo người tạo" className={cn(inputClass(), "w-full lg:w-40 lg:shrink-0")} onChange={(event) => setCreatorFilter(event.target.value)} value={creatorFilter}>
+                <option value="">Tất cả người tạo</option>
+                {creators.map((creator) => <option key={creator} value={creator}>{creator}</option>)}
               </select>
             </div>
 

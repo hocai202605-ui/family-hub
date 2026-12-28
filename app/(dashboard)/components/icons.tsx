@@ -6,6 +6,7 @@ export type IconName =
   | "briefcase"
   | "calendar"
   | "check"
+  | "coffee"
   | "chevronRight"
   | "download"
   | "edit"
@@ -39,6 +40,8 @@ export function Icon({ name, className = "h-5 w-5" }: { name: IconName; classNam
     fill: "none",
     viewBox: "0 0 24 24",
   };
+
+  if (name === "coffee") return <svg {...common}><path d="M4 8h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Zm13 1h1a3 3 0 0 1 0 6h-1M7 3v2m4-2v2M4 21h14" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" /></svg>;
 
   if (name === "banknote") {
     return (

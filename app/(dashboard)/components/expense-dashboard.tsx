@@ -1,7 +1,8 @@
 "use client";
 
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { vietnamCurrentMonth, vietnamNowDateTime } from "@/lib/vietnam-date";
+import { vietnamCurrentMonth, vietnamNowDateTime, vietnamToday } from "@/lib/vietnam-date";
+import { expenseCategoryKey, expenseCategoryLabel } from "@/lib/expense-category-label";
 import { formatDisplayDateTime } from "@/lib/display-date";
 import { DateTimeField } from "./date-field";
 import { Icon, IconName } from "./icons";
@@ -191,6 +192,10 @@ function formatAmountInput(value: string) {
 /** Strip thousand separators / non-digits from a typed amount. */
 function parseAmountInput(value: string) {
   return value.replace(/\D/g, "");
+}
+
+function AmountQuickActions({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return <div className="flex flex-wrap gap-1.5">{[["+000", "append"], ["50k", "50000"], ["100k", "100000"], ["200k", "200000"], ["500k", "500000"]].map(([label, amount]) => <button className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50" key={label} onClick={() => onChange(amount === "append" ? (value ? `${value}000` : "") : amount)} type="button">{label}</button>)}</div>;
 }
 
 function readThreeDigits(value: number, hasHigherGroup: boolean) {
@@ -477,8 +482,8 @@ function Dialog({
         : "bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200";
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 px-4 py-6" role="presentation">
-      <div aria-modal="true" className="w-full max-w-lg overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl" role="dialog">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 sm:items-center sm:px-4 sm:py-6" role="presentation">
+      <div aria-modal="true" className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-xl sm:rounded-lg" role="dialog">
         <div className={cn("flex items-start justify-between gap-4 p-5", headerTone)}>
           <div className="flex min-w-0 items-start gap-3">
             {icon ? (
@@ -655,7 +660,7 @@ export function ExpenseDashboard({
         const data = (await response.json()) as { categories: CategoryMeta[] };
 
         if (isActive && data.categories.length > 0) {
-          const nextCategories = ensureOthersCategory(data.categories);
+          const nextCategories = ensureOthersCategory(data.categories.map((category) => ({ ...category, label: expenseCategoryLabel(category.label), icon: expenseCategoryKey(category.label) === "cafe & ăn vặt" ? "coffee" : category.icon })));
           setCategories(nextCategories);
           setForm((current) => ({
             ...current,
@@ -799,6 +804,15 @@ export function ExpenseDashboard({
   }, [categoryFilter, creatorFilter, dateFilter, memberFilter, monthlyExpenses, query, getCategoryMeta]);
 
   const filteredExpenseIds = useMemo(() => filteredExpenses.map((item) => item.id), [filteredExpenses]);
+
+  const expensesByDay = useMemo(() => {
+    const days = new Map<string, Expense[]>();
+    for (const item of filteredExpenses) {
+      const day = item.date.slice(0, 10);
+      days.set(day, [...(days.get(day) ?? []), item]);
+    }
+    return Array.from(days, ([day, items]) => ({ day, items, total: items.reduce((sum, item) => sum + item.amount, 0) }));
+  }, [filteredExpenses]);
 
   const allVisibleSelected =
     filteredExpenseIds.length > 0 && filteredExpenseIds.every((id) => selectedIds.includes(id));
@@ -1103,7 +1117,7 @@ export function ExpenseDashboard({
               {expenseByMember.map((item) => {
                 const meta = memberMeta[item.member];
                 return (
-                  <div className={cn("rounded-lg border border-slate-100 px-3 py-2 ring-1 ring-inset", meta.badge)} key={item.member}>
+                  <button aria-pressed={memberFilter === item.member} className={cn("rounded-lg border px-3 py-2 text-left ring-1 ring-inset", meta.badge, memberFilter === item.member ? "border-slate-900 ring-2 ring-slate-900" : "border-slate-100")} key={item.member} onClick={() => setMemberFilter((current) => current === item.member ? "all" : item.member)} type="button">
                     <div className="flex items-center gap-2">
                       <span className={cn("h-2.5 w-2.5 rounded-full", meta.dot)} />
                       <p className="text-xs font-semibold uppercase tracking-wide">
@@ -1114,7 +1128,7 @@ export function ExpenseDashboard({
                     <p className="mt-1 text-xs text-slate-600">
                       {item.count} giao dịch · {item.percent}% tổng chi
                     </p>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -1134,8 +1148,8 @@ export function ExpenseDashboard({
               <Progress className="mt-2 h-1.5" colorClass={budgetColor} value={budgetUsage} />
             </div>
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:flex lg:overflow-x-auto">
-              <div className="relative lg:min-w-[150px] lg:flex-1">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_repeat(4,minmax(0,1fr))]">
+              <div className="relative min-w-0">
                 <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
                   <Icon className="h-4 w-4" name="search" />
                 </span>
@@ -1143,14 +1157,14 @@ export function ExpenseDashboard({
               </div>
               <input
                 aria-label="Lọc theo ngày"
-                className={cn(inputClass(), "w-full lg:w-36 lg:shrink-0")}
+                className={cn(inputClass(), "min-w-0 w-full")}
                 max={dateFilterBounds.max}
                 min={dateFilterBounds.min}
                 onChange={(event) => setDateFilter(event.target.value)}
                 type="date"
                 value={dateFilter}
               />
-              <select className={cn(inputClass(), "w-full lg:w-36 lg:shrink-0")} onChange={(event) => setCategoryFilter(event.target.value as Category | "all")} value={categoryFilter}>
+              <select className={cn(inputClass(), "min-w-0 w-full")} onChange={(event) => setCategoryFilter(event.target.value as Category | "all")} value={categoryFilter}>
                 <option value="all">Tất cả danh mục</option>
                 {categories.map((category) => (
                   <option key={category.id} value={category.id}>
@@ -1158,7 +1172,7 @@ export function ExpenseDashboard({
                   </option>
                 ))}
               </select>
-              <select className={cn(inputClass(), "w-full lg:w-36 lg:shrink-0")} onChange={(event) => setMemberFilter(event.target.value as FamilyMember | "all")} value={memberFilter}>
+              <select className={cn(inputClass(), "min-w-0 w-full")} onChange={(event) => setMemberFilter(event.target.value as FamilyMember | "all")} value={memberFilter}>
                 <option value="all">Tất cả người chi</option>
                 {familyMembers.map((member) => (
                   <option key={member} value={member}>
@@ -1166,7 +1180,7 @@ export function ExpenseDashboard({
                   </option>
                 ))}
               </select>
-              <select aria-label="Lọc theo người tạo" className={cn(inputClass(), "w-full lg:w-40 lg:shrink-0")} onChange={(event) => setCreatorFilter(event.target.value)} value={creatorFilter}>
+              <select aria-label="Lọc theo người tạo" className={cn(inputClass(), "min-w-0 w-full")} onChange={(event) => setCreatorFilter(event.target.value)} value={creatorFilter}>
                 <option value="">Tất cả người tạo</option>
                 {creators.map((creator) => <option key={creator} value={creator}>{creator}</option>)}
               </select>
@@ -1184,11 +1198,11 @@ export function ExpenseDashboard({
             ) : null}
           </div>
 
-          <div className="max-h-[28rem] overflow-auto xl:min-h-0 xl:max-h-none xl:flex-1">
+          <div className="hidden max-h-[28rem] overflow-auto md:block xl:min-h-0 xl:max-h-none xl:flex-1">
             <table className="w-full min-w-[900px] border-collapse text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-xs uppercase tracking-wide text-slate-500 shadow-sm">
                 <tr>
-                  <th className="w-10 px-3 py-4">
+                  <th className="w-10 px-3 py-2">
                     <input
                       aria-label="Chọn tất cả"
                       checked={allVisibleSelected}
@@ -1203,13 +1217,13 @@ export function ExpenseDashboard({
                       type="checkbox"
                     />
                   </th>
-                  <th className="px-4 py-4 font-semibold">Ngày</th>
-                  <th className="px-4 py-4 font-semibold">Danh mục</th>
-                  <th className="px-4 py-4 font-semibold">Người</th>
-                  <th className="px-4 py-4 font-semibold">Ghi chú</th>
-                  <th className="px-4 py-4 text-right font-semibold">Số tiền</th>
-                  <th className="px-4 py-4 font-semibold">Người tạo</th>
-                  <th className="px-4 py-4 text-right font-semibold">Thao tác</th>
+                  <th className="px-4 py-2 font-semibold">Ngày</th>
+                  <th className="px-4 py-2 font-semibold">Danh mục</th>
+                  <th className="px-4 py-2 font-semibold">Người</th>
+                  <th className="px-4 py-2 font-semibold">Ghi chú</th>
+                  <th className="px-4 py-2 text-right font-semibold">Số tiền</th>
+                  <th className="px-4 py-2 font-semibold">Người tạo</th>
+                  <th className="px-4 py-2 text-right font-semibold">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1241,7 +1255,7 @@ export function ExpenseDashboard({
                       )}
                       key={expense.id}
                     >
-                      <td className="px-3 py-4">
+                      <td className="px-3 py-2">
                         <input
                           aria-label={`Chọn chi tiêu ${expense.id}`}
                           checked={isSelected}
@@ -1250,32 +1264,32 @@ export function ExpenseDashboard({
                           type="checkbox"
                         />
                       </td>
-                      <td className="whitespace-nowrap px-4 py-4 font-medium text-slate-700">{dateLabel(expense.date)}</td>
-                      <td className="px-4 py-4">
+                      <td className="whitespace-nowrap px-4 py-2 font-medium text-slate-700">{dateLabel(expense.date)}</td>
+                      <td className="px-4 py-2">
                         <Badge className={meta.badge}>
                           <Icon className="h-3.5 w-3.5" name={meta.icon} />
                           {meta.label}
                         </Badge>
                       </td>
-                      <td className="px-4 py-4">
+                      <td className="px-4 py-2">
                         <Badge className={member.badge}>
                           <span className={cn("h-2 w-2 rounded-full", member.dot)} />
                           {member.label}
                         </Badge>
                       </td>
-                      <td className="max-w-[14rem] px-4 py-4 text-slate-600">
-                        <div className="truncate">{expense.note}</div>
+                      <td className="max-w-[14rem] px-4 py-2 text-slate-600">
+                        <div className="truncate" title={expense.note}>{expense.note}</div>
                         <span className="mt-1 inline-block text-xs font-medium text-slate-400">
                           Chi tiêu - {member.role}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-4 text-right font-bold text-slate-950">
+                      <td className="whitespace-nowrap px-4 py-2 text-right font-bold text-slate-950">
                         -{currency(expense.amount)}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-4 text-sm font-medium text-slate-600">
+                      <td className="whitespace-nowrap px-4 py-2 text-sm font-medium text-slate-600">
                         {creatorLabel(expense.createdBy)}
                       </td>
-                      <td className="px-4 py-4">
+                      <td className="px-4 py-2">
                         <div className="flex justify-end gap-2">
                           <IconButton label="Edit expense" onClick={() => openEditDialog(expense)}>
                             <Icon className="h-4 w-4" name="edit" />
@@ -1299,6 +1313,24 @@ export function ExpenseDashboard({
               </tbody>
             </table>
           </div>
+          <div className="space-y-3 p-3 md:hidden">
+            {isLoading ? <p className="py-4 text-center text-sm text-slate-500">Đang tải chi tiêu...</p> : error ? <p className="py-4 text-center text-sm text-rose-600">{error}</p> : expensesByDay.length === 0 ? <p className="py-4 text-center text-sm text-slate-500">Không tìm thấy chi tiêu phù hợp.</p> : expensesByDay.map(({ day, items, total }) => (
+              <section key={day}>
+                <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold text-slate-500"><span>{day === vietnamToday() ? "Hôm nay · " : ""}{day.slice(8, 10)}/{day.slice(5, 7)}/{day.slice(0, 4)}</span><span>-{currency(total)}</span></div>
+                <div className="space-y-2">{items.map((expense) => {
+                  const meta = getCategoryMeta(expense.category);
+                  const member = memberMeta[expense.member];
+                  return <div className="flex items-center gap-2 rounded-lg border border-slate-200 p-2" key={expense.id}>
+                    <input aria-label={`Chọn chi tiêu ${expense.id}`} checked={selectedIds.includes(expense.id)} className="h-4 w-4 shrink-0" onChange={() => toggleSelectExpense(expense.id)} type="checkbox" />
+                    <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-lg", meta.badge)}><Icon className="h-4 w-4" name={meta.icon} /></span>
+                    <button className="min-w-0 flex-1 text-left" onClick={() => openEditDialog(expense)} type="button"><span className="block truncate text-sm font-semibold text-slate-900">{expense.note || meta.label}</span><span className={cn("mt-1 inline-flex rounded px-1.5 py-0.5 text-xs font-semibold", member.badge)}>{member.label}</span></button>
+                    <div className="shrink-0 text-right"><p className="text-sm font-bold text-slate-900">-{currency(expense.amount)}</p><p className="text-xs text-slate-500">{expense.date.includes("T") ? expense.date.slice(11, 16) : "00:00"}</p></div>
+                    <IconButton label="Xóa khoản chi" onClick={() => setPendingDelete(expense)} tone="danger"><Icon className="h-4 w-4" name="trash" /></IconButton>
+                  </div>;
+                })}</div>
+              </section>
+            ))}
+          </div>
         </Card>
 
         <Card className="p-5 xl:min-h-0 xl:overflow-auto">
@@ -1314,7 +1346,7 @@ export function ExpenseDashboard({
       </div>
 
       <Dialog
-        description={`Đặt hạn mức chi tiêu cho tháng ${monthLabel(selectedMonth)}.`}
+        description={`Đặt hạn mức chi tiêu cho ${monthLabel(selectedMonth)}.`}
         icon="edit"
         onClose={closeBudgetDialog}
         open={isBudgetDialogOpen}
@@ -1335,6 +1367,7 @@ export function ExpenseDashboard({
                 value={formatAmountInput(budgetDraft)}
               />
             </Field>
+            <AmountQuickActions value={budgetDraft} onChange={setBudgetDraft} />
             {budgetDraftInWords ? (
               <p className="text-xs font-semibold capitalize text-amber-700">{budgetDraftInWords}</p>
             ) : null}
@@ -1368,6 +1401,7 @@ export function ExpenseDashboard({
                 </span>
                 <div className="relative">
                   <input
+                    autoFocus
                     className={cn(
                       inputClass(),
                       "h-12 border-emerald-200 bg-white pr-10 text-lg font-bold tabular-nums text-slate-950 focus:border-emerald-500 focus:ring-emerald-100",
@@ -1388,6 +1422,7 @@ export function ExpenseDashboard({
                   <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm font-bold text-emerald-700">đ</span>
                 </div>
               </label>
+              <div className="mt-2"><AmountQuickActions value={form.amount} onChange={(amount) => setForm((current) => ({ ...current, amount }))} /></div>
               {amountInWords ? <p className="mt-2 text-xs font-semibold capitalize text-emerald-700">{amountInWords}</p> : null}
             </div>
 
@@ -1421,7 +1456,7 @@ export function ExpenseDashboard({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end">
+            <div className="grid grid-cols-1 gap-4">
               <div className="grid gap-2 text-sm font-medium text-slate-700">
                 <span className="flex h-5 items-center gap-2">
                   Danh mục
@@ -1430,19 +1465,8 @@ export function ExpenseDashboard({
                     {getCategoryMeta(form.category).label}
                   </Badge>
                 </span>
-                <div className={cn("grid gap-2", canManageCategories && "grid-cols-[1fr_auto]")}>
-                  <select
-                    className={cn(inputClass(), "w-full min-w-0")}
-                    id="category"
-                    onChange={(event) => setForm((current) => ({ ...current, category: event.target.value as Category }))}
-                    value={form.category}
-                  >
-                    {categories.map((category) => (
-                      <option key={category.id} value={category.id}>
-                        {category.label}
-                      </option>
-                    ))}
-                  </select>
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Danh mục">
+                  {categories.map((category) => <button aria-checked={form.category === category.id} className={cn("inline-flex items-center gap-1.5 rounded-md px-2 py-2 text-xs font-semibold ring-1 ring-inset", category.badge, form.category === category.id && "ring-2 ring-slate-800")} key={category.id} onClick={() => setForm((current) => ({ ...current, category: category.id }))} role="radio" type="button"><Icon className="h-4 w-4" name={category.icon} />{category.label}</button>)}
                   {canManageCategories ? (
                     <IconButton label="Sửa danh mục" onClick={openCategoryDialog}>
                       <Icon className="h-4 w-4" name="edit" />
@@ -1464,15 +1488,15 @@ export function ExpenseDashboard({
             </div>
 
             <Field id="note" label="Ghi chú">
-              <textarea
-                className={cn(inputClass(), "h-auto min-h-[5.5rem] resize-y py-2.5 leading-5")}
+              <input
+                className={inputClass()}
                 id="note"
                 onChange={(event) => setForm((current) => ({ ...current, note: event.target.value }))}
                 placeholder="Ví dụ: Siêu thị, tiền điện..."
-                rows={3}
                 value={form.note}
               />
             </Field>
+            <div className="flex flex-wrap gap-1.5">{["Ăn sáng", "Cafe", "Đi chợ", "Đổ xăng"].map((note) => <button className="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700" key={note} onClick={() => setForm((current) => ({ ...current, note }))} type="button">{note}</button>)}</div>
           </fieldset>
 
           {form.amount && Number(form.amount) > 0 ? (

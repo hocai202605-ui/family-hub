@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { vietnamCurrentMonth } from "@/lib/vietnam-date";
+import { expenseCategoryKey, expenseCategoryLabel, expenseCategoryMatches } from "@/lib/expense-category-label";
 import { formatDisplayDate, formatDisplayDateTime } from "@/lib/display-date";
 import { Icon, IconName } from "./icons";
 import { SixJarsWidget, type SixJarView } from "./six-jars-widget";
@@ -351,7 +352,7 @@ export function YearlyExpenseDashboard() {
         if (catRes.ok) {
           const data = await catRes.json();
           if (data.categories && data.categories.length > 0) {
-            setCategories(data.categories);
+            setCategories((data.categories as CategoryMeta[]).map((category) => ({ ...category, label: expenseCategoryLabel(category.label), icon: expenseCategoryKey(category.label) === "cafe & ăn vặt" ? "coffee" : category.icon })));
           }
         }
         if (jarRes.ok) {
@@ -394,6 +395,17 @@ export function YearlyExpenseDashboard() {
     [categories]
   );
 
+  const categoryOptions = useMemo(() => {
+    const options = new Map<string, string>();
+    for (const category of categories) options.set(expenseCategoryKey(category.label), expenseCategoryLabel(category.label));
+    for (const expense of expenses) {
+      const label = categoryMeta[expense.category]?.label ?? expense.category;
+      const key = expenseCategoryKey(label);
+      if (!options.has(key)) options.set(key, expenseCategoryLabel(label));
+    }
+    return Array.from(options, ([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label, "vi"));
+  }, [categories, categoryMeta, expenses]);
+
   const elapsedMonths = useMemo(() => {
     const current = vietnamCurrentMonth();
     const currentY = current.slice(0, 4);
@@ -418,8 +430,8 @@ export function YearlyExpenseDashboard() {
         monthlyMap[m] += exp.amount;
       }
       const meta = categoryMeta[exp.category];
-      const label = (meta?.label ?? exp.category).trim().replace(/\s+/g, " ");
-      const key = label.toLocaleLowerCase("vi");
+      const label = expenseCategoryLabel(meta?.label ?? exp.category);
+      const key = expenseCategoryKey(label);
       const existing = categoryMap.get(key);
       if (existing) existing.amount += exp.amount;
       else categoryMap.set(key, { label, chart: meta?.chart ?? fallbackCategoryMeta.chart, amount: exp.amount });
@@ -446,7 +458,7 @@ export function YearlyExpenseDashboard() {
 
     return expenses
       .filter((item) => monthNumber === null || Number(item.date.slice(5, 7)) === monthNumber)
-      .filter((item) => categoryFilter === "all" || item.category === categoryFilter)
+      .filter((item) => expenseCategoryMatches(categoryFilter, categoryMeta[item.category]?.label ?? item.category))
       .filter((item) => memberFilter === "all" || item.member === memberFilter)
       .filter((item) => !creatorFilter || creatorLabel(item.createdBy) === creatorFilter)
       .filter((item) => {
@@ -553,7 +565,7 @@ export function YearlyExpenseDashboard() {
       return;
     }
 
-    const selectedCategory = categoryFilter === "all" ? null : categoryMeta[categoryFilter];
+    const selectedCategory = categoryFilter === "all" ? null : categoryOptions.find((category) => category.key === categoryFilter);
 
     downloadFilteredExpensesExcel({
       year,
@@ -681,7 +693,7 @@ export function YearlyExpenseDashboard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <div className="w-full min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-slate-100 p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -702,8 +714,8 @@ export function YearlyExpenseDashboard() {
             </button>
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-2 lg:flex lg:overflow-x-auto">
-            <div className="relative lg:min-w-[150px] lg:flex-1">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_repeat(4,minmax(0,1fr))]">
+            <div className="relative min-w-0">
               <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
                 <Icon className="h-4 w-4" name="search" />
               </span>
@@ -718,7 +730,7 @@ export function YearlyExpenseDashboard() {
             </div>
             <select
               aria-label="Lọc theo tháng"
-              className={cn(inputClass(), "w-full lg:w-32 lg:shrink-0")}
+              className={cn(inputClass(), "min-w-0 w-full")}
               onChange={(event) =>
                 setMonthFilter(event.target.value === "all" ? "all" : Number(event.target.value))
               }
@@ -733,20 +745,20 @@ export function YearlyExpenseDashboard() {
             </select>
             <select
               aria-label="Lọc theo danh mục"
-              className={cn(inputClass(), "w-full lg:w-36 lg:shrink-0")}
+              className={cn(inputClass(), "min-w-0 w-full")}
               onChange={(event) => setCategoryFilter(event.target.value as Category | "all")}
               value={categoryFilter}
             >
               <option value="all">Tất cả danh mục</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
+              {categoryOptions.map((category) => (
+                <option key={category.key} value={category.key}>
                   {category.label}
                 </option>
               ))}
             </select>
             <select
               aria-label="Lọc theo người chi"
-              className={cn(inputClass(), "w-full lg:w-36 lg:shrink-0")}
+              className={cn(inputClass(), "min-w-0 w-full")}
               onChange={(event) => setMemberFilter(event.target.value as FamilyMember | "all")}
               value={memberFilter}
             >
@@ -757,7 +769,7 @@ export function YearlyExpenseDashboard() {
                 </option>
               ))}
             </select>
-            <select aria-label="Lọc theo người tạo" className={cn(inputClass(), "w-full lg:w-40 lg:shrink-0")} onChange={(event) => setCreatorFilter(event.target.value)} value={creatorFilter}>
+            <select aria-label="Lọc theo người tạo" className={cn(inputClass(), "min-w-0 w-full")} onChange={(event) => setCreatorFilter(event.target.value)} value={creatorFilter}>
               <option value="">Tất cả người tạo</option>
               {creators.map((creator) => <option key={creator} value={creator}>{creator}</option>)}
             </select>
@@ -775,7 +787,21 @@ export function YearlyExpenseDashboard() {
             ) : null}
         </div>
 
-        <div className="max-h-[28rem] overflow-auto">
+        <div className="space-y-2 p-3 md:hidden">
+          <label className="flex items-center gap-2 text-xs text-slate-600"><input checked={allVisibleSelected} disabled={!filteredExpenseIds.length} onChange={toggleSelectAllVisible} ref={(input) => { if (input) input.indeterminate = someVisibleSelected; }} type="checkbox" />Chọn tất cả</label>
+          {filteredExpenses.map((expense) => {
+            const meta = categoryMeta[expense.category] ?? { label: expense.category, ...fallbackCategoryMeta };
+            const member = memberMeta[expense.member] ?? memberMeta.GIA_DINH;
+            return <div className="flex items-center gap-2 rounded-lg border border-slate-200 p-2" key={expense.id}>
+              <input aria-label={`Chọn chi tiêu ${expense.id}`} checked={selectedIds.includes(expense.id)} onChange={() => toggleSelectExpense(expense.id)} type="checkbox" />
+              <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-md", meta.badge)}><Icon className="h-4 w-4" name={meta.icon} /></span>
+              <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-slate-900" title={expense.note}>{expense.note || meta.label}</p><p className="truncate text-xs text-slate-500">{meta.label} · {member.label} · {formatExpenseDateLabel(expense.date)}</p></div>
+              <div className="shrink-0 text-right"><p className="text-sm font-bold text-slate-900">{currency(expense.amount)}</p><p className="text-xs text-slate-500">{creatorLabel(expense.createdBy)}</p></div>
+            </div>;
+          })}
+          {!isLoading && filteredExpenses.length === 0 && <p className="py-4 text-center text-sm text-slate-500">Không tìm thấy chi tiêu phù hợp.</p>}
+        </div>
+        <div className="hidden max-h-[28rem] overflow-auto md:block">
           <table className="w-full min-w-[680px] border-collapse text-left text-sm">
             <thead className="sticky top-0 z-10 bg-slate-50 text-xs uppercase tracking-wide text-slate-500 shadow-sm">
               <tr>

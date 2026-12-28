@@ -159,8 +159,8 @@ function progressStatus(actual: number, target: number, pct: number | null) {
     return { text: "Chưa phát sinh", className: "text-xs text-zinc-400", over: false };
   }
   const { leftover, over } = remainingText(actual, target);
-  if (pct != null && pct > 100) {
-    return { text: `Vượt mục tiêu (+${over})`, className: "text-xs font-medium text-rose-600", over: true };
+  if (actual >= target) {
+    return { text: actual > target ? `Vượt mục tiêu (+${over})` : "Đã đạt mục tiêu", className: "text-xs font-medium text-emerald-700", over: true };
   }
   if (pct != null && pct >= 80) {
     return { text: `Sắp đạt (${pct}%) · Còn ${leftover}`, className: "text-xs font-medium text-amber-600", over: false };
@@ -321,7 +321,7 @@ export function InvestmentYearTargets({
                 <div
                   className={cn(
                     "h-full rounded-full transition-all duration-500",
-                    status.over ? "bg-rose-500" : row.meta.bar,
+                    status.over ? "bg-emerald-500" : row.meta.bar,
                   )}
                   style={{ width: `${Math.min(Math.max(ratio * 100, 0), 100)}%` }}
                 />

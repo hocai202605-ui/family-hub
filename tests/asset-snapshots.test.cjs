@@ -28,7 +28,21 @@ function load(file, overrides = {}, globals = {}, cache = new Map()) {
 
 const utils = load("app/api/investments/snapshots/snapshot-utils.ts");
 const value = load("lib/investment-value.ts").assetPresentValue;
+const { assetInvestmentCost, assetInvestmentPnl } = load("lib/investment-value.ts");
 const asset = (type, extra = {}) => ({ type, quantity: 2, purchasePrice: 100, currentPrice: 120, ...extra });
+
+test("investment PnL excludes repayments and interest without changing the saved asset valuation", () => {
+  for (const type of ["OVERDRAFT_REPAY", "DEBT_INTEREST"]) {
+    const item = asset(type, { currentPrice: 0 });
+    assert.equal(assetInvestmentCost(item), 0);
+    assert.equal(assetInvestmentPnl(item), 0);
+  }
+  assert.equal(assetInvestmentPnl(asset("STOCK")), 40);
+  assert.equal(assetInvestmentPnl(asset("STOCK", { currentPrice: 0 })), 0);
+  assert.equal(assetInvestmentPnl(asset("SAVING", { interestRate: 12, term: "6" })), 12);
+  assert.equal(assetInvestmentPnl(asset("CAKE_BONUS", { purchasePrice: 0, currentPrice: 100 })), 200);
+  assert.equal(value(asset("OVERDRAFT_REPAY", { currentPrice: 0 })), -200);
+});
 
 test("snapshot date follows Vietnam, including month and year boundaries", () => {
   assert.equal(utils.snapshotMonth(new Date("2026-11-30T16:59:59Z")), null);

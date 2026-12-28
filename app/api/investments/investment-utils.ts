@@ -38,6 +38,12 @@ export const investmentSchema = investmentFields.superRefine((data, ctx) => {
   });
 });
 
+export const marketPriceUpdateSchema = z.object({
+  type: z.enum(["GOLD", "STOCK"]),
+  name: z.string().trim().min(1),
+  currentPrice: z.number().finite().positive(),
+});
+
 export function dateFromInput(date: string) {
   return new Date(`${date}T00:00:00.000Z`);
 }

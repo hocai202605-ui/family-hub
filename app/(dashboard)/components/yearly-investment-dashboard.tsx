@@ -39,7 +39,6 @@ function monthFromDate(date: string) {
   const month = Number(key.slice(5, 7));
   return month >= 1 && month <= 12 ? month : null;
 }
-
 function toAssetKey(type: string): AssetKey | null {
   if (EXCLUDED_TYPES.has(type)) return null;
   if ((ASSET_ORDER as string[]).includes(type)) return type as AssetKey;
@@ -195,8 +194,8 @@ export function YearlyInvestmentDashboard() {
   };
 
   return (
-    <div className="flex w-full flex-col gap-6 px-2.5 py-4 sm:py-5">
-      <header className="rounded-lg border border-amber-100 bg-white p-5 shadow-sm">
+    <div className="flex w-full flex-col gap-3 px-2.5 py-2">
+      <header className="rounded-lg border border-amber-100 bg-white p-3 shadow-sm">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="text-sm font-semibold text-amber-700">Đầu tư</p>
@@ -224,7 +223,7 @@ export function YearlyInvestmentDashboard() {
         </div>
       </header>
 
-      <section className="grid gap-4 sm:grid-cols-3">
+      <section className="grid gap-3 sm:grid-cols-3">
         <Kpi icon="wallet" label="Tổng vốn đầu tư năm" value={currency(yearInvested)} hint="Không gồm nợ / cho vay" />
         <Kpi
           icon="check"
@@ -240,11 +239,11 @@ export function YearlyInvestmentDashboard() {
         />
       </section>
 
-      <section className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-2">
-        <div className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2">
+        <div className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="font-semibold text-slate-950">Cơ cấu vốn 12 tháng</h2>
           <p className="mt-1 text-xs text-slate-500">Click cột để xem chi tiết tháng. Màu = loại tài sản.</p>
-          <div className="mt-3 flex min-h-[15.5rem] flex-1 gap-2">
+          <div className="mt-3 flex h-[240px] gap-2">
             <div className="flex w-9 shrink-0 flex-col justify-between pb-5 text-right text-[10px] text-slate-400">
               <span>{compact(maxInvested)}</span>
               <span>{compact(maxInvested / 2)}</span>
@@ -305,46 +304,16 @@ export function YearlyInvestmentDashboard() {
               </span>
             ))}
           </div>
+          <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
+            <p className="font-semibold text-slate-900">Tháng {selectedMonth}: {currency(selectedInvested)}</p>
+            {selectedSlices.length ? <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">{selectedSlices.map((item) => <span key={item.key}>{assetMeta[item.key].label}: {currency(item.amount)}</span>)}</div> : <p className="mt-1 text-xs text-slate-500">Không bỏ vốn đầu tư trong tháng này.</p>}
+          </div>
         </div>
 
         <InvestmentYearTargets investments={investments} onSaved={() => void load()} targets={targets} year={year} />
       </section>
 
-      <section className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] lg:items-start">
-        <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="font-semibold text-slate-950">Tháng {selectedMonth}: {currency(selectedInvested)}</h2>
-          <p className="mt-1 text-sm text-slate-600">Cơ cấu vốn bỏ vào trong tháng này.</p>
-          {selectedInvested <= 0 ? (
-            <p className="py-10 text-center text-sm text-slate-500">Không bỏ vốn đầu tư trong tháng này.</p>
-          ) : (
-            <div className="mt-5 grid gap-6 sm:grid-cols-[200px_1fr] sm:items-center">
-              <AllocationDonut slices={selectedSlices} total={selectedInvested} />
-              <div className="space-y-3">
-                {selectedSlices.map((item) => {
-                  const percent = Math.round((item.amount / selectedInvested) * 100);
-                  const meta = assetMeta[item.key];
-                  return (
-                    <div key={item.key}>
-                      <div className="flex items-center justify-between gap-2 text-sm">
-                        <span className="flex items-center gap-2 font-medium text-slate-800">
-                          <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: meta.chart }} />
-                          {meta.label}
-                        </span>
-                        <span className="text-right text-xs font-semibold text-slate-600">
-                          {compact(item.amount)} · {percent}%
-                        </span>
-                      </div>
-                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                        <div className="h-full rounded-full" style={{ width: `${percent}%`, backgroundColor: meta.chart }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
+      <section>
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="font-semibold text-slate-950">Bảng 12 tháng</h2>
           <table className="mt-3 w-full min-w-[18rem] text-left text-sm">
@@ -392,53 +361,15 @@ function Kpi({
   hint: string;
 }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
       <div className="flex items-start gap-3">
         <span className="grid h-10 w-10 place-items-center rounded-lg bg-emerald-50 text-emerald-700">
           <Icon className="h-5 w-5" name={icon} />
         </span>
         <div>
           <p className="text-sm font-medium text-slate-500">{label}</p>
-          <p className="mt-1 text-2xl font-bold text-slate-950">{value}</p>
+          <p className="mt-1 text-xl font-bold text-slate-950">{value}</p>
           <p className="mt-1 text-xs text-slate-500">{hint}</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function AllocationDonut({ slices, total }: { slices: Array<{ key: AssetKey; amount: number }>; total: number }) {
-  const radius = 64;
-  const circumference = 2 * Math.PI * radius;
-  let offset = 0;
-  return (
-    <div className="relative mx-auto h-44 w-44">
-      <svg className="h-full w-full -rotate-90" viewBox="0 0 180 180">
-        <circle cx="90" cy="90" fill="none" r={radius} stroke="#f1f5f9" strokeWidth="22" />
-        {slices.map((item) => {
-          const length = total > 0 ? (item.amount / total) * circumference : 0;
-          const segment = (
-            <circle
-              cx="90"
-              cy="90"
-              fill="none"
-              key={item.key}
-              r={radius}
-              stroke={assetMeta[item.key].chart}
-              strokeDasharray={`${length} ${circumference}`}
-              strokeDashoffset={-offset}
-              strokeLinecap="round"
-              strokeWidth="22"
-            />
-          );
-          offset += length;
-          return segment;
-        })}
-      </svg>
-      <div className="absolute inset-0 grid place-items-center text-center">
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Tổng</p>
-          <p className="text-sm font-bold text-slate-950">{compact(total)}</p>
         </div>
       </div>
     </div>

@@ -38,13 +38,9 @@ export function MonthlyAssetHistory() {
     return () => controller.abort();
   }, [attempt]);
 
-  if (loading) return <p className="grid h-48 place-items-center text-sm text-slate-400">Đang tải lịch sử tài sản…</p>;
-  if (error) return <div role="alert" className="py-8 text-sm text-rose-600">{error} <button type="button" className="font-semibold underline" onClick={() => setAttempt((value) => value + 1)}>Thử lại</button></div>;
-  if (snapshots.length === 0) return <div className="grid h-48 content-center gap-2 text-center text-sm text-slate-500">
-    <p>Chưa có mốc tài sản đã chốt.</p>
-    <p>Hệ thống tự lưu vào ngày 1 dương lịch hằng tháng, theo giờ Việt Nam.</p>
-    <p className="text-xs">Các tháng trước khi bắt đầu chốt chưa có dữ liệu lịch sử.</p>
-  </div>;
+  if (loading) return <p className="py-2 text-sm text-slate-400">Đang tải lịch sử tài sản…</p>;
+  if (error) return <div role="alert" className="py-2 text-sm text-slate-500">Không thể tải lịch sử tài sản. <button type="button" className="font-semibold underline" onClick={() => setAttempt((value) => value + 1)}>Thử lại</button></div>;
+  if (snapshots.length === 0) return <p className="py-2 text-sm text-slate-500">Chưa có mốc tài sản đã chốt; hệ thống tự lưu vào ngày 1 hằng tháng.</p>;
 
   const width = Math.max(600, snapshots.length * 60);
   const height = 240;

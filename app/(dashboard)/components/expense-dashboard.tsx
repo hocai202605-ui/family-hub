@@ -582,6 +582,8 @@ export function ExpenseDashboard({
 }) {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [selectedMonth, setSelectedMonth] = useState(vietnamCurrentMonth);
+  const monthPicker = useRef<HTMLDetailsElement>(null);
+  const yearPicker = useRef<HTMLDetailsElement>(null);
   const expenseRequest = useRef(0);
   const budgetRequest = useRef(0);
   const [monthlyBudget, setMonthlyBudget] = useState(DEFAULT_MONTHLY_BUDGET);
@@ -1059,23 +1061,37 @@ export function ExpenseDashboard({
   return (
     <div className="flex w-full flex-col gap-3 px-2.5 py-2">
       <NoticeToast notice={notice} onClose={() => setNotice(null)} />
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] xl:items-start">
-        <Card className="min-w-0 overflow-hidden">
+      <div className="grid gap-3 xl:h-[calc(100dvh-1rem)] xl:min-h-[32rem] xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <Card className="flex min-w-0 flex-col overflow-hidden xl:min-h-0">
           <div className="flex flex-col gap-3 border-b border-slate-100 p-3">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <h2 className="text-xl font-bold text-slate-950">Giao dịch hằng ngày</h2>
               <div className="flex flex-wrap items-center gap-2">
-                <label className="text-sm font-medium text-slate-600" htmlFor="selected-month">Chọn tháng</label>
-                <select className={cn(inputClass(), "w-28")} id="selected-month" value={selectedMonth.slice(5, 7)} onChange={(event) => setSelectedMonth(`${selectedMonth.slice(0, 4)}-${event.target.value}`)}>
-                  {Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0")).map((month) => (
-                    <option key={month} value={month}>Tháng {month}</option>
-                  ))}
-                </select>
-                <select aria-label="Chọn năm" className={cn(inputClass(), "w-24")} value={selectedMonth.slice(0, 4)} onChange={(event) => setSelectedMonth(`${event.target.value}-${selectedMonth.slice(5, 7)}`)}>
-                  {Array.from({ length: 201 }, (_, index) => String(1900 + index)).map((year) => (
-                    <option key={year} value={year}>{year}</option>
-                  ))}
-                </select>
+                <span className="text-sm font-medium text-slate-600">Chọn tháng</span>
+                <details className="relative" ref={monthPicker}>
+                  <summary aria-label="Chọn tháng" className={cn(inputClass(), "flex w-28 cursor-pointer list-none items-center justify-between")}>
+                    Tháng {selectedMonth.slice(5, 7)} <span aria-hidden="true">▾</span>
+                  </summary>
+                  <div className="absolute left-0 z-20 mt-1 w-28 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg" style={{ maxHeight: "7.5rem" }}>
+                    {Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0")).map((month) => (
+                      <button className={cn("block h-10 w-full px-3 text-left text-sm hover:bg-slate-100", month === selectedMonth.slice(5, 7) && "bg-emerald-50 font-semibold text-emerald-700")} key={month} onClick={() => { setSelectedMonth(`${selectedMonth.slice(0, 4)}-${month}`); if (monthPicker.current) monthPicker.current.open = false; }} type="button">
+                        Tháng {month}
+                      </button>
+                    ))}
+                  </div>
+                </details>
+                <details className="relative" ref={yearPicker}>
+                  <summary aria-label="Chọn năm" className={cn(inputClass(), "flex w-24 cursor-pointer list-none items-center justify-between")}>
+                    {selectedMonth.slice(0, 4)} <span aria-hidden="true">▾</span>
+                  </summary>
+                  <div className="absolute right-0 z-20 mt-1 w-24 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg" style={{ maxHeight: "7.5rem" }}>
+                    {Array.from({ length: 76 }, (_, index) => String(2025 + index)).map((year) => (
+                      <button className={cn("block h-10 w-full px-3 text-left text-sm hover:bg-slate-100", year === selectedMonth.slice(0, 4) && "bg-emerald-50 font-semibold text-emerald-700")} key={year} onClick={() => { setSelectedMonth(`${year}-${selectedMonth.slice(5, 7)}`); if (yearPicker.current) yearPicker.current.open = false; }} type="button">
+                        {year}
+                      </button>
+                    ))}
+                  </div>
+                </details>
                 <Button className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={isSaving} onClick={openCreateDialog}>
                   <Icon className="h-4 w-4" name="plus" />
                   Thêm khoản chi
@@ -1168,7 +1184,7 @@ export function ExpenseDashboard({
             ) : null}
           </div>
 
-          <div className="max-h-[28rem] overflow-auto">
+          <div className="max-h-[28rem] overflow-auto xl:min-h-0 xl:max-h-none xl:flex-1">
             <table className="w-full min-w-[900px] border-collapse text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-xs uppercase tracking-wide text-slate-500 shadow-sm">
                 <tr>
@@ -1285,7 +1301,7 @@ export function ExpenseDashboard({
           </div>
         </Card>
 
-        <Card className="p-5 xl:sticky xl:top-4">
+        <Card className="p-5 xl:min-h-0 xl:overflow-auto">
           <div className="mb-4 flex items-start justify-between gap-3">
             <div>
               <h2 className="text-xl font-bold text-slate-950">Biểu đồ trực quan</h2>

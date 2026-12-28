@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { vietnamCurrentMonth, vietnamNowDateTime } from "@/lib/vietnam-date";
 import { formatDisplayDateTime } from "@/lib/display-date";
 import { DateTimeField } from "./date-field";
@@ -582,6 +582,8 @@ export function ExpenseDashboard({
 }) {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [selectedMonth, setSelectedMonth] = useState(vietnamCurrentMonth);
+  const expenseRequest = useRef(0);
+  const budgetRequest = useRef(0);
   const [monthlyBudget, setMonthlyBudget] = useState(DEFAULT_MONTHLY_BUDGET);
   const [isBudgetDialogOpen, setIsBudgetDialogOpen] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState("");
@@ -658,10 +660,8 @@ export function ExpenseDashboard({
             category: nextCategories.some((category) => category.id === current.category) ? current.category : nextCategories[0].id,
           }));
         }
-      } catch (categoryError) {
-        if (isActive) {
-          setError(categoryError instanceof Error ? categoryError.message : "Không thể tải danh mục.");
-        }
+      } catch {
+        // Keep the default categories if the category request fails.
       }
     }
 
@@ -673,6 +673,7 @@ export function ExpenseDashboard({
   }, []);
 
   const loadExpenses = useCallback(async () => {
+    const requestId = ++expenseRequest.current;
     setIsLoading(true);
     setError(null);
 
@@ -684,20 +685,24 @@ export function ExpenseDashboard({
       }
 
       const data = (await response.json()) as { expenses: Expense[] };
-      setExpenses(data.expenses);
+      if (requestId === expenseRequest.current) setExpenses(data.expenses);
     } catch (loadError) {
-      setExpenses([]);
-      setError(loadError instanceof Error ? loadError.message : "Không thể tải danh sách chi tiêu.");
+      if (requestId === expenseRequest.current) {
+        setExpenses([]);
+        setError(loadError instanceof Error ? loadError.message : "Không thể tải danh sách chi tiêu.");
+      }
     } finally {
-      setIsLoading(false);
+      if (requestId === expenseRequest.current) setIsLoading(false);
     }
   }, [selectedMonth]);
 
   useEffect(() => {
     void loadExpenses();
+    return () => { expenseRequest.current += 1; };
   }, [loadExpenses]);
 
   const loadBudget = useCallback(async () => {
+    const requestId = ++budgetRequest.current;
     try {
       const response = await fetch(`/api/budgets?month=${encodeURIComponent(selectedMonth)}`);
 
@@ -706,14 +711,15 @@ export function ExpenseDashboard({
       }
 
       const data = (await response.json()) as { budget: { month: string; amount: number } };
-      setMonthlyBudget(data.budget.amount);
+      if (requestId === budgetRequest.current) setMonthlyBudget(data.budget.amount);
     } catch {
-      setMonthlyBudget(DEFAULT_MONTHLY_BUDGET);
+      if (requestId === budgetRequest.current) setMonthlyBudget(DEFAULT_MONTHLY_BUDGET);
     }
   }, [selectedMonth]);
 
   useEffect(() => {
     void loadBudget();
+    return () => { budgetRequest.current += 1; };
   }, [loadBudget]);
 
   const monthlyExpenses = useMemo(
@@ -1060,7 +1066,16 @@ export function ExpenseDashboard({
               <h2 className="text-xl font-bold text-slate-950">Giao dịch hằng ngày</h2>
               <div className="flex flex-wrap items-center gap-2">
                 <label className="text-sm font-medium text-slate-600" htmlFor="selected-month">Chọn tháng</label>
-                <input className={cn(inputClass(), "w-40")} id="selected-month" onChange={(event) => setSelectedMonth(event.target.value || selectedMonth)} type="month" value={selectedMonth} />
+                <select className={cn(inputClass(), "w-28")} id="selected-month" value={selectedMonth.slice(5, 7)} onChange={(event) => setSelectedMonth(`${selectedMonth.slice(0, 4)}-${event.target.value}`)}>
+                  {Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0")).map((month) => (
+                    <option key={month} value={month}>Tháng {month}</option>
+                  ))}
+                </select>
+                <select aria-label="Chọn năm" className={cn(inputClass(), "w-24")} value={selectedMonth.slice(0, 4)} onChange={(event) => setSelectedMonth(`${event.target.value}-${selectedMonth.slice(5, 7)}`)}>
+                  {Array.from({ length: 201 }, (_, index) => String(1900 + index)).map((year) => (
+                    <option key={year} value={year}>{year}</option>
+                  ))}
+                </select>
                 <Button className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={isSaving} onClick={openCreateDialog}>
                   <Icon className="h-4 w-4" name="plus" />
                   Thêm khoản chi
@@ -1090,7 +1105,7 @@ export function ExpenseDashboard({
 
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                <span className="text-slate-600">Tổng chi tháng này <strong className="text-slate-950">{currency(totalExpense)}</strong></span>
+                <span className="rounded-md bg-rose-100 px-2.5 py-1 font-semibold text-rose-800">Tổng chi tháng này <strong className="ml-1 text-base text-rose-700">{currency(totalExpense)}</strong></span>
                 <span className="text-slate-600">Hạn mức <strong className="text-slate-950">{currency(monthlyBudget)}</strong></span>
                 <span className={cn("font-semibold", remainingBudget < 0 ? "text-rose-600" : "text-emerald-700")}>
                   {remainingBudget < 0 ? "Vượt hạn mức" : "Còn lại"}: {currency(remainingBudget)}

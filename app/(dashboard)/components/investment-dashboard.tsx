@@ -553,6 +553,73 @@ function InvestmentDonut({
   );
 }
 
+type AllocationItem = { key: string; label: string; color: string; tab: Exclude<TabKey, "overview">; value: number };
+
+function OverviewAllocation({ investments, totalAssets, onNavigate }: { investments: Investment[]; totalAssets: number; onNavigate: (tab: Exclude<TabKey, "overview">) => void }) {
+  const [active, setActive] = useState<string | null>(null);
+  const pointerType = useRef("");
+  const navigationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (navigationTimer.current) clearTimeout(navigationTimer.current); }, []);
+
+  const definitions: Array<{ key: string; label: string; color: string; tab: Exclude<TabKey, "overview">; types: AssetType[] }> = [
+    { key: "gold", label: "Vàng", color: "#F59E0B", tab: "gold", types: ["GOLD"] },
+    { key: "saving", label: "Sổ tiết kiệm", color: "#10B981", tab: "saving", types: ["SAVING"] },
+    { key: "dcds", label: "CCQ CP DCDS", color: "#6366F1", tab: "fund", types: ["FUND_DCDS"] },
+    { key: "etf", label: "CCQ ETF VN30", color: "#14B8A6", tab: "fund", types: ["FUND_ETF_VN30"] },
+    { key: "stock", label: "Chứng khoán", color: "#3B82F6", tab: "stock", types: ["STOCK"] },
+    { key: "loan", label: "Cho vay", color: "#0EA5E9", tab: "debt", types: ["LOAN"] },
+    { key: "crypto", label: "Bitcoin / Crypto", color: "#F97316", tab: "crypto", types: ["CRYPTO"] },
+    { key: "other", label: "Khác", color: "#64748B", tab: "other", types: ["REAL_ESTATE", "OTHER", "OVERDRAFT_REPAY", "CAKE_BONUS", "COMMISSION"] },
+    { key: "debt", label: "Nợ", color: "#E11D48", tab: "debt", types: ["DEBT", "DEBT_INTEREST"] },
+  ];
+  const items: AllocationItem[] = definitions.flatMap(({ types, ...definition }) => {
+    const matching = investments.filter((item) => types.includes(item.type));
+    return matching.length ? [{ ...definition, value: matching.reduce((sum, item) => sum + assetPresentValue(item), 0) }] : [];
+  });
+  const positiveTotal = items.reduce((sum, item) => sum + Math.max(0, item.value), 0);
+  const percent = (item: AllocationItem) => positiveTotal ? Math.max(0, item.value) / positiveTotal * 100 : 0;
+  const selected = items.find((item) => item.key === active);
+  const circumference = 2 * Math.PI * 64;
+  let offset = 0;
+
+  function openSlice(item: AllocationItem) {
+    if (navigationTimer.current) clearTimeout(navigationTimer.current);
+    if (pointerType.current === "touch") {
+      setActive(item.key);
+      navigationTimer.current = setTimeout(() => onNavigate(item.tab), 1200);
+    } else {
+      onNavigate(item.tab);
+    }
+    pointerType.current = "";
+  }
+
+  return <>
+    <div className="mb-3 md:hidden">
+      <div className="relative mx-auto h-36 w-36">
+        <svg className="h-full w-full -rotate-90" viewBox="0 0 180 180" aria-label="Phân bổ tài sản theo loại">
+          <circle cx="90" cy="90" fill="none" r="64" stroke="#f1f5f9" strokeWidth="22" />
+          {items.filter((item) => item.value > 0).map((item) => {
+            const length = item.value / positiveTotal * circumference;
+            const start = offset;
+            offset += length;
+            return <circle aria-label={`${item.label}: ${currency(item.value)}, ${percent(item).toFixed(1)}%`} className="cursor-pointer focus:outline-none" cx="90" cy="90" fill="none" key={item.key} onBlur={() => setActive(null)} onClick={() => openSlice(item)} onFocus={() => setActive(item.key)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSlice(item); } }} onPointerEnter={(event) => { if (event.pointerType === "mouse") setActive(item.key); }} onPointerLeave={(event) => { if (event.pointerType === "mouse") setActive(null); }} onPointerDown={(event) => { pointerType.current = event.pointerType; }} r="64" role="button" stroke={item.color} strokeDasharray={`${length} ${circumference}`} strokeDashoffset={-start} strokeWidth="22" tabIndex={0} />;
+          })}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center"><span className="text-[10px] font-medium text-slate-500">Tài sản ròng</span><strong className="max-w-full break-words text-xs text-slate-950">{currency(totalAssets)}</strong></div>
+      </div>
+      {selected && <p className="mt-2 rounded-md bg-slate-800 px-2 py-1 text-center text-xs font-medium text-white" role="status">{selected.label}: {currency(selected.value)} · {percent(selected).toFixed(1)}%</p>}
+    </div>
+    <div className="space-y-3">
+      {items.map((item) => <button className="block w-full text-left" key={item.key} onClick={() => onNavigate(item.tab)} type="button">
+        <div className="flex justify-between gap-2 text-sm"><span className="flex min-w-0 items-center gap-2 font-medium"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />{item.label}</span><span className="shrink-0">{currency(item.value)} · {percent(item).toFixed(1)}%</span></div>
+        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: `${percent(item)}%`, backgroundColor: item.color }} /></div>
+      </button>)}
+      {!items.length && <p className="text-sm text-slate-500">Chưa có tài sản.</p>}
+      {items.some((item) => item.value < 0) && <p className="text-xs text-slate-500">Tỷ trọng tính trên các nhóm có giá trị dương; tài sản ròng bao gồm các khoản âm.</p>}
+    </div>
+  </>;
+}
+
 // ─── Gold Monthly Chart Component ───────────────────────────────────────────
 
 function GoldMonthlyBarChart({ data }: { data: Investment[] }) {
@@ -2173,17 +2240,7 @@ export function InvestmentDashboard() {
               <h2 className="text-xl font-bold text-slate-950">Phân bổ tài sản</h2>
               <p className="mt-1 text-sm text-slate-500">Tỷ trọng theo loại hình đầu tư.</p>
             </div>
-            <div className="space-y-3">
-              {overviewGroups.map((group) => {
-                const positiveTotal = overviewGroups.reduce((sum, row) => sum + Math.max(0, row.value), 0);
-                const percent = positiveTotal ? Math.max(0, group.value) / positiveTotal * 100 : 0;
-                return <button className="block w-full text-left" key={group.key} onClick={() => { setActiveTab(group.key); setQuery(""); }} type="button">
-                  <div className="flex justify-between gap-2 text-sm"><span className="font-medium">{tabMeta[group.key].label}</span><span>{currency(group.value)} · {percent.toFixed(1)}%</span></div>
-                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-purple-500" style={{ width: `${percent}%` }} /></div>
-                </button>;
-              })}
-              {!overviewGroups.length && <p className="text-sm text-slate-500">Chưa có tài sản.</p>}
-            </div>
+            <OverviewAllocation investments={investments} totalAssets={totalAssets} onNavigate={(tab) => { setActiveTab(tab); setQuery(""); }} />
           </Card>
         </div>
         <Card className="p-4">

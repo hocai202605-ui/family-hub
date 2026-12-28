@@ -400,7 +400,7 @@ function Field({ id, label, children }: { id: string; label: string; children: R
 }
 
 function inputClass() {
-  return "h-10 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100";
+  return "h-10 rounded-md border border-slate-200 bg-white px-3 text-base text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 md:text-sm";
 }
 
 function NoticeToast({ notice, onClose }: { notice: Notice | null; onClose: () => void }) {
@@ -1404,7 +1404,7 @@ export function ExpenseDashboard({
                     autoFocus
                     className={cn(
                       inputClass(),
-                      "h-12 border-emerald-200 bg-white pr-10 text-lg font-bold tabular-nums text-slate-950 focus:border-emerald-500 focus:ring-emerald-100",
+                      "h-12 w-full min-w-0 border-emerald-200 bg-white pr-10 text-lg font-bold tabular-nums text-slate-950 focus:border-emerald-500 focus:ring-emerald-100 md:text-lg",
                     )}
                     id="amount"
                     inputMode="numeric"

@@ -503,7 +503,7 @@ export function YearlyIncomeDashboard() {
   const chartMax = ticks[0];
 
   return (
-    <div className="flex w-full flex-col gap-2.5 px-2.5 py-2">
+    <div className="flex w-full flex-col gap-2.5 px-2.5 py-2 xl:h-[100dvh] xl:min-h-[720px]">
       {/* 1.1 Compact Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -530,7 +530,7 @@ export function YearlyIncomeDashboard() {
       </div>
 
       {/* 1.1 Compact 3 KPI Cards (~15% shorter & tighter) */}
-      <div className="grid gap-2.5 sm:grid-cols-3">
+      <div className="grid shrink-0 gap-2.5 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-sm">
           <div className="flex items-center gap-2.5">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-600">
@@ -577,7 +577,7 @@ export function YearlyIncomeDashboard() {
       </div>
 
       {/* 1.2 Row 1: 50% / 50% equal height Donuts centered vertically */}
-      <div className="grid grid-cols-1 items-stretch gap-2.5 lg:grid-cols-2">
+      <div className="grid shrink-0 grid-cols-1 items-stretch gap-2.5 lg:grid-cols-2">
         <div className="flex h-full flex-col rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
           <h2 className="shrink-0 text-sm font-semibold text-slate-950">Thu nhập theo thành viên</h2>
           <div className="mt-2.5 flex flex-1 items-center">
@@ -597,16 +597,16 @@ export function YearlyIncomeDashboard() {
         </div>
       </div>
 
-      {/* 1.2 Row 2: 5/12 Bar Chart & 7/12 Scrollable Income List locked at lg:h-[340px] */}
-      <div className="grid grid-cols-1 items-stretch gap-2.5 lg:grid-cols-12">
+      {/* Row 2 expands with the available desktop height. */}
+      <div className="grid grid-cols-1 items-stretch gap-2.5 xl:min-h-[340px] xl:flex-1 xl:grid-cols-12">
         {/* Left: 12-Month Bar Chart */}
-        <div className="flex h-auto flex-col rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm lg:col-span-5 lg:h-[340px]">
+        <div className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm xl:col-span-5 xl:min-h-0">
           <div className="flex shrink-0 items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-slate-950">Biểu đồ thu nhập 12 tháng</h2>
             <span className="text-[11px] font-medium text-slate-400">Đơn vị: VND</span>
           </div>
 
-          <div className="mt-2 flex h-[220px] min-h-0 w-full gap-1.5 pt-5 lg:h-auto lg:flex-1">
+          <div className="mt-2 flex h-[220px] min-h-0 w-full gap-1.5 pt-5 xl:my-auto xl:h-auto xl:max-h-[320px] xl:flex-1">
             <div className="flex h-full w-10 shrink-0 flex-col justify-between pb-5 text-right text-[10px] font-medium text-slate-400">
               {ticks.map((tick, i) => (
                 <span className="leading-none" key={i}>
@@ -675,7 +675,7 @@ export function YearlyIncomeDashboard() {
         </div>
 
         {/* Right: Annual Income List with Fixed Toolbar & Internal Scroll */}
-        <div className="flex h-auto min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm lg:col-span-7 lg:h-[340px]">
+        <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm xl:col-span-7 xl:min-h-0">
           <div className="shrink-0 border-b border-slate-100 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
@@ -766,7 +766,7 @@ export function YearlyIncomeDashboard() {
           </div>
 
           {/* Desktop Scrollable Table (md+) */}
-          <div className="hidden min-h-0 flex-1 overflow-y-auto md:block">
+          <div className="hidden max-h-[28rem] min-h-0 flex-1 overflow-y-auto md:block xl:max-h-none">
             <table className="w-full table-fixed border-collapse text-left text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500 shadow-sm">
                 <tr>

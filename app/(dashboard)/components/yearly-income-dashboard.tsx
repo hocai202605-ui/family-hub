@@ -72,10 +72,37 @@ function currency(value: number) {
   return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(value);
 }
 
+function inputClass() {
+  return "h-9 min-w-0 rounded-md border border-slate-200 bg-white px-2 text-sm text-slate-950 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100";
+}
+
+function downloadIncomeExcel(rows: Income[], year: string, categoryMeta: Record<string, CategoryMeta>) {
+  const cell = (value: string) => `<Cell><Data ss:Type="String">${value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "")}</Data></Cell>`;
+  const headers = ["Ngày", "Danh mục", "Thành viên", "Ghi chú", "Số tiền"].map(cell).join("");
+  const data = rows.map((item) => `<Row>${cell(formatDisplayDate(item.date))}${cell(categoryMeta[item.category]?.label ?? item.category)}${cell(memberMeta[item.member]?.label ?? item.member)}${cell(item.note)}<Cell ss:StyleID="vnd"><Data ss:Type="Number">${item.amount}</Data></Cell></Row>`).join("");
+  const total = rows.reduce((sum, item) => sum + item.amount, 0);
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="vnd"><NumberFormat ss:Format="#,##0"/></Style></Styles><Worksheet ss:Name="Khoan thu"><Table><Row>${cell(`Thu nhập năm ${year}`)}</Row><Row>${headers}</Row>${data}<Row>${cell("Tổng")}${cell("")}${cell("")}${cell("")}<Cell ss:StyleID="vnd"><Data ss:Type="Number">${total}</Data></Cell></Row></Table></Worksheet></Workbook>`;
+  const url = URL.createObjectURL(new Blob(["\uFEFF", xml], { type: "application/vnd.ms-excel;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `thu-nhap-${year}.xls`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 function compactCurrency(value: number) {
   if (value >= 1000000) return (value / 1000000).toFixed(1).replace(/\.0$/, "") + "Tr";
   if (value >= 1000) return (value / 1000).toFixed(0) + "K";
   return value.toString();
+}
+
+function chartAmount(value: number) {
+  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1).replace(/\.0$/, "")}B`;
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+  return String(value);
 }
 
 function calculateTicks(maxVal: number, tickCount = 4) {
@@ -117,8 +144,8 @@ function MemberIncomeDonut({
   const segments = data.filter((item) => item.amount > 0);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[220px_1fr] lg:items-center">
-      <div className="relative mx-auto h-56 w-56">
+    <div className="grid gap-3 sm:grid-cols-[144px_minmax(0,1fr)] sm:items-center">
+      <div className="relative mx-auto h-36 w-36">
         <svg className="h-full w-full -rotate-90" viewBox="0 0 180 180">
           <circle cx="90" cy="90" fill="none" r={radius} stroke="#f1f5f9" strokeWidth="22" />
           {segments.map((item) => {
@@ -145,11 +172,11 @@ function MemberIncomeDonut({
         <div className="absolute inset-0 grid place-items-center text-center">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Theo TV</p>
-            <p className="mt-1 text-lg font-bold text-slate-950">{currency(total)}</p>
+            <p className="mt-1 text-sm font-bold text-slate-950" title={currency(total)}>{compactCurrency(total)}</p>
           </div>
         </div>
       </div>
-      <div className="space-y-4">
+      <div className="space-y-2">
         {data.map((item) => {
           const meta = memberMeta[item.member];
           return (
@@ -166,7 +193,7 @@ function MemberIncomeDonut({
                   </p>
                 </div>
               </div>
-              <Progress className="mt-2 h-2" value={item.percent} />
+              <Progress className="mt-1 h-1.5" value={item.percent} />
             </div>
           );
         })}
@@ -181,8 +208,8 @@ function IncomeDonut({ data, total, categoryMeta }: { data: Array<{ category: Ca
   let offset = 0;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[220px_1fr] lg:items-center">
-      <div className="relative mx-auto h-56 w-56">
+    <div className="grid gap-3 sm:grid-cols-[144px_minmax(0,1fr)] sm:items-center">
+      <div className="relative mx-auto h-36 w-36">
         <svg className="h-full w-full -rotate-90" viewBox="0 0 180 180">
           <circle cx="90" cy="90" fill="none" r={radius} stroke="#f1f5f9" strokeWidth="22" />
           {data.map((item) => {
@@ -201,11 +228,11 @@ function IncomeDonut({ data, total, categoryMeta }: { data: Array<{ category: Ca
         <div className="absolute inset-0 grid place-items-center text-center">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Tổng thu</p>
-            <p className="mt-1 text-lg font-bold text-slate-950">{currency(total)}</p>
+            <p className="mt-1 text-sm font-bold text-slate-950" title={currency(total)}>{compactCurrency(total)}</p>
           </div>
         </div>
       </div>
-      <div className="space-y-4">
+      <div className="space-y-2">
         {data.map((item) => {
           const percent = total ? Math.round((item.amount / total) * 100) : 0;
           const meta = categoryMeta[item.category] ?? { id: item.category, label: item.category, ...fallbackCategoryMeta };
@@ -221,7 +248,7 @@ function IncomeDonut({ data, total, categoryMeta }: { data: Array<{ category: Ca
                   <p className="text-xs text-slate-500">{percent}%</p>
                 </div>
               </div>
-              <Progress className="mt-2 h-2" value={percent} />
+              <Progress className="mt-1 h-1.5" value={percent} />
             </div>
           );
         })}
@@ -236,6 +263,12 @@ export function YearlyIncomeDashboard() {
   const [incomes, setIncomes] = useState<Income[]>([]);
   const [categories, setCategories] = useState<CategoryMeta[]>(defaultCategories);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [query, setQuery] = useState("");
+  const [monthFilter, setMonthFilter] = useState("all");
+  const [memberFilter, setMemberFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [sort, setSort] = useState<{ field: "date" | "amount"; direction: "asc" | "desc" }>({ field: "amount", direction: "desc" });
 
   const availableYears = useMemo(() => {
     const y = parseInt(currentYear);
@@ -243,30 +276,35 @@ export function YearlyIncomeDashboard() {
   }, [currentYear]);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchData = async () => {
       setIsLoading(true);
+      setLoadError(false);
+      setIncomes([]);
       try {
         const [incomeRes, catRes] = await Promise.all([
           fetch(`/api/incomes?year=${year}`),
           fetch("/api/categories?type=INCOME"),
         ]);
-        if (incomeRes.ok) {
-          const data = await incomeRes.json();
-          setIncomes(data.incomes || []);
-        }
+        if (!incomeRes.ok) throw new Error("Không thể tải danh sách thu nhập.");
+        const data = await incomeRes.json();
+        if (cancelled) return;
+        setIncomes(data.incomes || []);
         if (catRes.ok) {
           const data = await catRes.json();
+          if (cancelled) return;
           if (data.categories && data.categories.length > 0) {
             setCategories(data.categories);
           }
         }
       } catch (err) {
-        console.error("Failed to fetch data", err);
+        if (!cancelled) setLoadError(true);
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
     fetchData();
+    return () => { cancelled = true; };
   }, [year]);
 
   const categoryMeta = useMemo(() =>
@@ -277,7 +315,7 @@ export function YearlyIncomeDashboard() {
     [categories]
   );
 
-  const { totalIncome, averageIncome, highestMonth, monthlyData, categoryData, topIncomes, incomeByMember } = useMemo(() => {
+  const { totalIncome, averageIncome, highestMonth, monthlyData, categoryData, incomeByMember } = useMemo(() => {
     const totalIncome = incomes.reduce((sum, item) => sum + item.amount, 0);
     const averageIncome = Math.round(totalIncome / 12);
     
@@ -309,8 +347,6 @@ export function YearlyIncomeDashboard() {
       amount: categoryMap[k]
     })).sort((a, b) => b.amount - a.amount);
 
-    const topIncomes = [...incomes].sort((a, b) => b.amount - a.amount).slice(0, 5);
-
     const incomeByMember = familyMembers.map((member) => {
       const memberIncomes = incomes.filter((item) => item.member === member);
       const amount = memberIncomes.reduce((sum, item) => sum + item.amount, 0);
@@ -319,16 +355,34 @@ export function YearlyIncomeDashboard() {
       return { member, amount, count, percent };
     });
 
-    return { totalIncome, averageIncome, highestMonth, monthlyData, categoryData, topIncomes, incomeByMember };
+    return { totalIncome, averageIncome, highestMonth, monthlyData, categoryData, incomeByMember };
   }, [incomes]);
+
+  const filteredIncomes = useMemo(() => {
+    const search = query.trim().toLocaleLowerCase("vi");
+    return incomes.filter((item) =>
+      (monthFilter === "all" || Number(item.date.slice(5, 7)) === Number(monthFilter)) &&
+      (memberFilter === "all" || item.member === memberFilter) &&
+      (categoryFilter === "all" || item.category === categoryFilter) &&
+      (!search || item.note.toLocaleLowerCase("vi").includes(search) || (categoryMeta[item.category]?.label ?? item.category).toLocaleLowerCase("vi").includes(search)),
+    ).sort((a, b) => {
+      const comparison = sort.field === "amount" ? a.amount - b.amount : a.date.localeCompare(b.date);
+      return (sort.direction === "asc" ? comparison : -comparison) || b.id - a.id;
+    });
+  }, [categoryFilter, categoryMeta, incomes, memberFilter, monthFilter, query, sort]);
+  const filteredTotal = useMemo(() => filteredIncomes.reduce((sum, item) => sum + item.amount, 0), [filteredIncomes]);
+
+  function toggleSort(field: "date" | "amount") {
+    setSort((current) => ({ field, direction: current.field === field && current.direction === "desc" ? "asc" : "desc" }));
+  }
 
   const maxMonthAmount = Math.max(...monthlyData.map(d => d.amount), 1);
   const ticks = useMemo(() => calculateTicks(maxMonthAmount, 4), [maxMonthAmount]);
   const chartMax = ticks[0];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-950">Báo cáo năm {year}</h1>
           <p className="text-sm text-slate-500">Tổng quan tình hình thu nhập cả năm</p>
@@ -348,57 +402,57 @@ export function YearlyIncomeDashboard() {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div className="flex items-center gap-3">
             <div className="grid h-10 w-10 place-items-center rounded-lg bg-emerald-50 text-emerald-600">
               <Icon className="h-5 w-5" name="banknote" />
             </div>
             <div>
-              <p className="text-sm font-medium text-slate-500">Tổng thu nhập năm</p>
-              <p className="text-2xl font-bold text-slate-950">{currency(totalIncome)}</p>
+              <p className="text-xs font-medium text-slate-500">Tổng thu nhập năm</p>
+              <p className="text-xl font-bold text-slate-950">{currency(totalIncome)}</p>
             </div>
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div className="flex items-center gap-3">
             <div className="grid h-10 w-10 place-items-center rounded-lg bg-blue-50 text-blue-600">
               <Icon className="h-5 w-5" name="barChart" />
             </div>
             <div>
-              <p className="text-sm font-medium text-slate-500">Trung bình tháng</p>
-              <p className="text-2xl font-bold text-slate-950">{currency(averageIncome)}</p>
+              <p className="text-xs font-medium text-slate-500">Trung bình tháng</p>
+              <p className="text-xl font-bold text-slate-950">{currency(averageIncome)}</p>
             </div>
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div className="flex items-center gap-3">
             <div className="grid h-10 w-10 place-items-center rounded-lg bg-amber-50 text-amber-600">
               <Icon className="h-5 w-5" name="sparkles" />
             </div>
             <div>
-              <p className="text-sm font-medium text-slate-500">Tháng cao nhất (T{highestMonth.month})</p>
-              <p className="text-2xl font-bold text-slate-950">{currency(highestMonth.amount)}</p>
+              <p className="text-xs font-medium text-slate-500">Tháng cao nhất (T{highestMonth.month})</p>
+              <p className="text-xl font-bold text-slate-950">{currency(highestMonth.amount)}</p>
             </div>
           </div>
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="mb-6 font-semibold text-slate-950">Thu nhập theo thành viên</h2>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="mb-3 font-semibold text-slate-950">Thu nhập theo thành viên</h2>
           <MemberIncomeDonut data={incomeByMember} total={totalIncome} />
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="mb-6 font-semibold text-slate-950">Cơ cấu theo danh mục</h2>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="mb-3 font-semibold text-slate-950">Cơ cấu theo danh mục</h2>
           <IncomeDonut data={categoryData} total={totalIncome} categoryMeta={categoryMeta} />
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
-      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="mb-6 font-semibold text-slate-950">Biểu đồ thu nhập 12 tháng</h2>
-        <div className="flex h-64 w-full gap-2">
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 className="mb-3 font-semibold text-slate-950">Biểu đồ thu nhập 12 tháng</h2>
+        <div className="flex h-[240px] w-full gap-2">
           <div className="flex h-full w-12 shrink-0 flex-col justify-between pb-[1.75rem] text-right text-xs font-medium text-slate-400">
             {ticks.map((tick, i) => (
               <span key={i} className="mt-1 leading-none">
@@ -423,14 +477,17 @@ export function YearlyIncomeDashboard() {
               return (
                 <div
                   key={item.month}
-                  className="group relative z-10 flex h-full w-full flex-col items-center justify-end gap-2"
+                  className="group relative z-10 flex h-full w-full flex-col items-center justify-end gap-1 hover:z-30 focus-within:z-30"
+                  tabIndex={0}
+                  aria-label={`Tháng ${item.month}: ${currency(item.amount)}`}
                 >
+                  <span className="whitespace-nowrap text-[9px] font-semibold text-slate-500">{chartAmount(item.amount)}</span>
                   <div
                     className="w-full max-w-[40px] rounded-t-md bg-emerald-500 transition-all group-hover:bg-emerald-600"
                     style={{ height: `${Math.max(heightPercent, 2)}%` }}
                   >
-                    <div className="pointer-events-none absolute -top-10 left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap rounded bg-slate-800 px-2 py-1 text-xs text-white shadow-md group-hover:block">
-                      {currency(item.amount)}
+                    <div className="pointer-events-none absolute -top-10 left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap rounded bg-slate-800 px-2 py-1 text-xs text-white shadow-md group-hover:block group-focus:block">
+                      Tháng {item.month}: {currency(item.amount)}
                       <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 border-4 border-transparent border-t-slate-800" />
                     </div>
                   </div>
@@ -442,43 +499,66 @@ export function YearlyIncomeDashboard() {
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="mb-6 font-semibold text-slate-950">Top khoản thu lớn nhất</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+      <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-semibold text-slate-950">Danh sách khoản thu trong năm</h2>
+            <p className="text-sm text-slate-500">{filteredIncomes.length} khoản · tổng {currency(filteredTotal)}</p>
+          </div>
+          <button className="inline-flex h-9 items-center gap-2 rounded-md border border-slate-200 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50" disabled={isLoading || loadError || filteredIncomes.length === 0} onClick={() => downloadIncomeExcel(filteredIncomes, year, categoryMeta)} type="button">
+            <Icon className="h-4 w-4" name="download" /> Xuất Excel
+          </button>
+        </div>
+        <div className="mb-3 grid grid-cols-2 gap-2 xl:flex xl:overflow-x-auto">
+          <input aria-label="Tìm ghi chú hoặc danh mục" className={cn(inputClass(), "col-span-2 w-full xl:min-w-[140px] xl:flex-1")} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm ghi chú, danh mục..." type="search" value={query} />
+          <select aria-label="Lọc theo tháng" className={cn(inputClass(), "w-full xl:w-32 xl:shrink-0")} onChange={(event) => setMonthFilter(event.target.value)} value={monthFilter}>
+            <option value="all">Tất cả tháng</option>
+            {Array.from({ length: 12 }, (_, index) => index + 1).map((month) => <option key={month} value={month}>T{month}</option>)}
+          </select>
+          <select aria-label="Lọc theo danh mục" className={cn(inputClass(), "w-full xl:w-36 xl:shrink-0")} onChange={(event) => setCategoryFilter(event.target.value)} value={categoryFilter}>
+            <option value="all">Tất cả danh mục</option>
+            {categories.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
+          </select>
+          <select aria-label="Lọc theo thành viên" className={cn(inputClass(), "col-span-2 w-full xl:w-36 xl:shrink-0")} onChange={(event) => setMemberFilter(event.target.value)} value={memberFilter}>
+            <option value="all">Tất cả thành viên</option>
+            {familyMembers.map((member) => <option key={member} value={member}>{memberMeta[member].label} - {memberMeta[member].role}</option>)}
+          </select>
+        </div>
+        <div className="max-h-[28rem] overflow-auto">
+          <table className="w-full min-w-[560px] table-fixed text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500">
-                <th className="pb-3 font-medium">Ngày</th>
-                <th className="pb-3 font-medium">Danh mục</th>
-                <th className="pb-3 font-medium">Ghi chú</th>
-                <th className="pb-3 font-medium text-right">Số tiền</th>
+                <th aria-sort={sort.field === "date" ? (sort.direction === "asc" ? "ascending" : "descending") : "none"} className="w-28 pb-2 font-medium"><button onClick={() => toggleSort("date")} type="button">Ngày {sort.field === "date" ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</button></th>
+                <th className="w-36 pb-2 font-medium">Danh mục</th>
+                <th className="pb-2 font-medium">Ghi chú</th>
+                <th aria-sort={sort.field === "amount" ? (sort.direction === "asc" ? "ascending" : "descending") : "none"} className="w-36 pb-2 text-right font-medium"><button onClick={() => toggleSort("amount")} type="button">Số tiền {sort.field === "amount" ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</button></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {topIncomes.map((inc) => {
+              {filteredIncomes.map((inc) => {
                 const meta = categoryMeta[inc.category] ?? { label: inc.category, ...fallbackCategoryMeta };
                 return (
                   <tr key={inc.id} className="transition-colors hover:bg-slate-50/50">
-                    <td className="py-3 text-slate-500">
+                    <td className="whitespace-nowrap py-2 text-slate-500">
                       {formatDisplayDate(inc.date)}
                     </td>
-                    <td className="py-3">
-                      <div className="flex items-center gap-2">
+                    <td className="py-2 pr-2">
+                      <div className="flex min-w-0 items-center gap-2">
                         <span className={cn("grid h-6 w-6 place-items-center rounded-md ring-1 ring-inset", meta.badge)}>
                           <Icon className="h-3.5 w-3.5" name={meta.icon} />
                         </span>
-                        <span className="font-medium text-slate-900">{meta.label}</span>
+                        <span className="truncate font-medium text-slate-900" title={meta.label}>{meta.label}</span>
                       </div>
                     </td>
-                    <td className="py-3 text-slate-600">{inc.note}</td>
-                    <td className="py-3 text-right font-bold text-slate-900">{currency(inc.amount)}</td>
+                    <td className="truncate py-2 pr-2 text-slate-600" title={inc.note}>{inc.note}</td>
+                    <td className="whitespace-nowrap py-2 text-right font-bold text-slate-900">{currency(inc.amount)}</td>
                   </tr>
                 );
               })}
-              {topIncomes.length === 0 && (
+              {filteredIncomes.length === 0 && (
                 <tr>
                   <td colSpan={4} className="py-6 text-center text-slate-500">
-                    Không có dữ liệu
+                    {isLoading ? "Đang tải thu nhập..." : loadError ? "Không thể tải danh sách thu nhập." : "Không tìm thấy khoản thu phù hợp."}
                   </td>
                 </tr>
               )}

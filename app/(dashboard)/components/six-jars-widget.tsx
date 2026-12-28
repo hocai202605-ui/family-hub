@@ -277,13 +277,13 @@ export function SixJarsWidget({
   }
 
   return (
-    <div className="flex h-full flex-col justify-between rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-sm">
-      <div className="mb-4">
+    <div className="flex h-full flex-col justify-between rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-sm">
+      <div className="mb-2">
         <h2 className="font-semibold text-slate-950">6 chiếc lọ tài chính</h2>
         <p className="mt-1 text-xs text-slate-500">Chi thực tế so với hạn mức năm. Bấm Sửa để đổi tên lọ, hạn mức và danh mục.</p>
       </div>
 
-      <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {items.map((jar) => {
           const Icon = JAR_ICONS[jar.id] ?? Home;
           const theme = JAR_THEME[jar.id] ?? JAR_THEME.NEC;
@@ -294,7 +294,7 @@ export function SixJarsWidget({
             <div
               key={jar.id}
               className={cn(
-                "rounded-xl border p-3 transition-all duration-200 hover:shadow-md",
+                "rounded-xl border px-3 py-2 transition-all duration-200 hover:shadow-md",
                 theme.card,
               )}
             >
@@ -323,12 +323,12 @@ export function SixJarsWidget({
                 </div>
               </div>
 
-              <p className="mt-3 tabular-nums">
+              <p className="mt-1 tabular-nums">
                 <span className="text-lg font-bold text-zinc-900">{compactCurrency(jar.spent)}</span>
                 <span className="text-sm font-medium text-zinc-400"> / {compactCurrency(jar.limitAmount)}</span>
               </p>
 
-              <div className={cn("mt-2 h-2 overflow-hidden rounded-full", theme.track)}>
+              <div className={cn("mt-1 h-1.5 overflow-hidden rounded-full", theme.track)}>
                 <div
                   className={cn(
                     "h-full rounded-full transition-all duration-500",
@@ -337,7 +337,7 @@ export function SixJarsWidget({
                   style={{ width: `${Math.min(Math.max(ratio * 100, 0), 100)}%` }}
                 />
               </div>
-              <p className={cn("mt-1.5", status.className)}>{status.text}</p>
+              <p className={cn("mt-1", status.className)}>{status.text}</p>
             </div>
           );
         })}

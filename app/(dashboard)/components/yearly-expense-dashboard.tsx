@@ -23,6 +23,7 @@ type Expense = {
   member: FamilyMember;
   note: string;
   date: string;
+  createdBy: string;
 };
 
 const fallbackCategoryMeta: Omit<CategoryMeta, "id" | "label"> = {
@@ -96,6 +97,13 @@ function memberExportLabel(member: FamilyMember) {
   return meta.label === meta.role ? meta.label : `${meta.label} - ${meta.role}`;
 }
 
+function creatorLabel(createdBy: string) {
+  const normalized = createdBy.trim().toLowerCase();
+  if (normalized === "đặng văn quỳnh" || normalized === "dang van quynh") return "quynhdv";
+  if (normalized === "nguyễn thu hương" || normalized === "nguyen thu huong") return "huongnt";
+  return createdBy.trim() || "—";
+}
+
 function stringCell(value: string, styleId?: string) {
   const style = styleId ? ` ss:StyleID="${styleId}"` : "";
   return `<Cell${style}><Data ss:Type="String">${xmlText(value)}</Data></Cell>`;
@@ -111,32 +119,34 @@ function downloadFilteredExpensesExcel(params: {
   monthFilter: "all" | number;
   categoryLabel: string | null;
   memberLabel: string | null;
+  creatorLabel: string | null;
   query: string;
-  rows: Array<{ date: string; categoryLabel: string; member: FamilyMember; note: string; amount: number }>;
+  rows: Array<{ date: string; categoryLabel: string; member: FamilyMember; creator: string; note: string; amount: number }>;
   total: number;
 }) {
   const filterParts = [
     `Năm ${params.year}`,
     params.monthFilter === "all" ? "Tất cả tháng" : `Tháng ${params.monthFilter}`,
     params.categoryLabel ? `Danh mục: ${params.categoryLabel}` : "Tất cả danh mục",
-    params.memberLabel ? `Người: ${params.memberLabel}` : "Tất cả người",
+    params.memberLabel ? `Người chi: ${params.memberLabel}` : "Tất cả người chi",
+    params.creatorLabel ? `Người tạo: ${params.creatorLabel}` : "Tất cả người tạo",
   ];
   if (params.query.trim()) {
     filterParts.push(`Tìm: ${params.query.trim()}`);
   }
 
-  const headerRow = ["Ngày", "Danh mục", "Người", "Ghi chú", "Số tiền"]
+  const headerRow = ["Ngày", "Danh mục", "Người chi", "Người tạo", "Ghi chú", "Số tiền"]
     .map((label) => stringCell(label, "header"))
     .join("");
 
   const dataRows = params.rows
     .map(
       (row) =>
-        `<Row>${stringCell(formatExpenseDateTimeLabel(row.date))}${stringCell(row.categoryLabel)}${stringCell(memberExportLabel(row.member))}${stringCell(row.note)}${numberCell(row.amount, "vnd")}</Row>`,
+        `<Row>${stringCell(formatExpenseDateTimeLabel(row.date))}${stringCell(row.categoryLabel)}${stringCell(memberExportLabel(row.member))}${stringCell(row.creator)}${stringCell(row.note)}${numberCell(row.amount, "vnd")}</Row>`,
     )
     .join("");
 
-  const totalRow = `<Row>${stringCell("Tổng", "header")}${stringCell("")}${stringCell("")}${stringCell("")}${numberCell(params.total, "vnd")}</Row>`;
+  const totalRow = `<Row>${stringCell("Tổng", "header")}${stringCell("")}${stringCell("")}${stringCell("")}${stringCell("")}${numberCell(params.total, "vnd")}</Row>`;
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <?mso-application progid="Excel.Sheet"?>
@@ -200,6 +210,13 @@ function compactCurrency(value: number) {
   return value.toString();
 }
 
+function chartAmount(value: number) {
+  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1).replace(/\.0$/, "")}B`;
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+  return String(value);
+}
+
 function calculateTicks(maxVal: number, tickCount = 4) {
   if (maxVal <= 0) return [0, 5000000, 10000000, 15000000].reverse();
   const rawStep = maxVal / (tickCount - 1);
@@ -218,65 +235,6 @@ function calculateTicks(maxVal: number, tickCount = 4) {
 }
 
 
-function Progress({ value, className }: { value: number; className?: string }) {
-  return (
-    <div className={cn("overflow-hidden rounded-full bg-slate-100", className)}>
-      <div className="h-full bg-slate-800 transition-all duration-500 ease-in-out" style={{ width: `${value}%` }} />
-    </div>
-  );
-}
-
-function ExpenseDonut({ data, total, categoryMeta }: { data: Array<{ category: Category; amount: number }>; total: number; categoryMeta: Record<string, CategoryMeta> }) {
-  const radius = 64;
-  const circumference = 2 * Math.PI * radius;
-  let offset = 0;
-
-  return (
-    <div className="flex flex-col">
-      <div className="flex items-center justify-center py-2">
-        <div className="relative h-48 w-48">
-          <svg className="h-full w-full -rotate-90" viewBox="0 0 180 180">
-            <circle cx="90" cy="90" fill="none" r={radius} stroke="#f1f5f9" strokeWidth="22" />
-            {data.map((item) => {
-              const length = total > 0 ? (item.amount / total) * circumference : 0;
-              const meta = categoryMeta[item.category] ?? { id: item.category, label: item.category, ...fallbackCategoryMeta };
-              const segment = (
-                <circle
-                  key={item.category} cx="90" cy="90" fill="none" r={radius}
-                  stroke={meta.chart} strokeDasharray={`${length} ${circumference}`} strokeDashoffset={-offset} strokeLinecap="round" strokeWidth="22"
-                />
-              );
-              offset += length;
-              return segment;
-            })}
-          </svg>
-          <div className="absolute inset-0 grid place-items-center text-center">
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Tổng chi</p>
-              <p className="mt-0.5 text-xs font-bold text-zinc-900">{compactCurrency(total)}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-zinc-100 pt-4">
-        {data.map((item) => {
-          const percent = total ? Math.round((item.amount / total) * 100) : 0;
-          const meta = categoryMeta[item.category] ?? { id: item.category, label: item.category, ...fallbackCategoryMeta };
-          return (
-            <div key={item.category} className="flex min-w-0 items-center gap-2">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: meta.chart }} />
-              <span className="truncate text-xs text-zinc-600" title={meta.label}>{meta.label}</span>
-              <span className="ml-auto shrink-0 text-xs font-semibold text-zinc-900">
-                {compactCurrency(item.amount)} · {percent}%
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 function MonthBarChart({
   data,
   ticks,
@@ -287,7 +245,7 @@ function MonthBarChart({
   chartMax: number;
 }) {
   return (
-    <div className="flex h-full min-h-[360px] w-full gap-2">
+    <div className="flex h-[240px] w-full gap-2">
       <div className="flex h-full w-10 shrink-0 flex-col justify-between pb-6 text-right text-[10px] font-medium text-slate-400">
         {ticks.map((tick, index) => (
           <span key={tick} className={cn("leading-none", index === 0 ? "mt-1" : "")}>
@@ -295,7 +253,7 @@ function MonthBarChart({
           </span>
         ))}
       </div>
-      <div className="relative flex min-h-[360px] flex-1 items-end justify-between gap-1 pb-6">
+      <div className="relative flex min-w-0 flex-1 items-end justify-between gap-1 pb-6">
         <div className="pointer-events-none absolute inset-0 flex flex-col justify-between pb-6">
           {ticks.map((tick, index) => (
             <div
@@ -310,9 +268,9 @@ function MonthBarChart({
         {data.map((item) => {
           const heightPercent = chartMax > 0 ? (item.amount / chartMax) * 100 : 0;
           return (
-            <div key={item.month} className="group relative z-10 flex h-full w-full flex-col items-center justify-end">
+            <div key={item.month} className="group relative z-10 flex h-full w-full flex-col items-center justify-end hover:z-30 focus-within:z-30" tabIndex={0} aria-label={`Tháng ${item.month}: ${currency(item.amount)}`}>
               <span className="mb-1 whitespace-nowrap text-[9px] font-semibold text-slate-500">
-                {item.amount > 0 ? compactCurrency(item.amount) : ""}
+                {chartAmount(item.amount)}
               </span>
               <div
                 className="w-full max-w-[24px] rounded-t bg-rose-500 transition-all group-hover:bg-rose-600"
@@ -321,8 +279,8 @@ function MonthBarChart({
                   borderRadius: "4px 4px 0 0",
                 }}
               >
-                <div className="pointer-events-none absolute -top-10 left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-semibold text-white shadow-md group-hover:block">
-                  {currency(item.amount)}
+                <div className="pointer-events-none absolute -top-10 left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-semibold text-white shadow-md group-hover:block group-focus:block">
+                  Tháng {item.month}: {currency(item.amount)}
                   <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 border-4 border-transparent border-t-slate-800" />
                 </div>
               </div>
@@ -357,6 +315,7 @@ export function YearlyExpenseDashboard() {
   const [monthFilter, setMonthFilter] = useState<"all" | number>("all");
   const [categoryFilter, setCategoryFilter] = useState<Category | "all">("all");
   const [memberFilter, setMemberFilter] = useState<FamilyMember | "all">("all");
+  const [creatorFilter, setCreatorFilter] = useState("");
   const [jars, setJars] = useState<SixJarView[]>([]);
   const [unassignedCategoryIds, setUnassignedCategoryIds] = useState<string[]>([]);
   const [totalIncome, setTotalIncome] = useState(0);
@@ -451,14 +410,19 @@ export function YearlyExpenseDashboard() {
     const monthlyMap: Record<number, number> = {};
     for (let i = 1; i <= 12; i++) monthlyMap[i] = 0;
     
-    const categoryMap: Record<string, number> = {};
+    const categoryMap = new Map<string, { label: string; chart: string; amount: number }>();
 
     expenses.forEach(exp => {
       const m = Number(exp.date.slice(5, 7)); // YYYY-MM-DDTHH:mm → month 1-12
       if (m >= 1 && m <= 12) {
         monthlyMap[m] += exp.amount;
       }
-      categoryMap[exp.category] = (categoryMap[exp.category] || 0) + exp.amount;
+      const meta = categoryMeta[exp.category];
+      const label = (meta?.label ?? exp.category).trim().replace(/\s+/g, " ");
+      const key = label.toLocaleLowerCase("vi");
+      const existing = categoryMap.get(key);
+      if (existing) existing.amount += exp.amount;
+      else categoryMap.set(key, { label, chart: meta?.chart ?? fallbackCategoryMeta.chart, amount: exp.amount });
     });
 
     const monthlyData = Object.keys(monthlyMap).map(k => ({
@@ -466,13 +430,15 @@ export function YearlyExpenseDashboard() {
       amount: monthlyMap[parseInt(k)]
     })).sort((a, b) => a.month - b.month);
 
-    const categoryData = Object.keys(categoryMap).map(k => ({
-      category: k,
-      amount: categoryMap[k]
-    })).sort((a, b) => b.amount - a.amount);
+    const categoryData = Array.from(categoryMap, ([key, item]) => ({ key, ...item })).sort((a, b) => b.amount - a.amount);
 
     return { totalExpense, averageExpense, monthlyData, categoryData };
-  }, [elapsedMonths, expenses]);
+  }, [categoryMeta, elapsedMonths, expenses]);
+
+  const creators = useMemo(
+    () => Array.from(new Set(expenses.map((item) => creatorLabel(item.createdBy)))).sort((a, b) => a.localeCompare(b, "vi")),
+    [expenses],
+  );
 
   const filteredExpenses = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -482,6 +448,7 @@ export function YearlyExpenseDashboard() {
       .filter((item) => monthNumber === null || Number(item.date.slice(5, 7)) === monthNumber)
       .filter((item) => categoryFilter === "all" || item.category === categoryFilter)
       .filter((item) => memberFilter === "all" || item.member === memberFilter)
+      .filter((item) => !creatorFilter || creatorLabel(item.createdBy) === creatorFilter)
       .filter((item) => {
         if (!normalizedQuery) {
           return true;
@@ -507,7 +474,7 @@ export function YearlyExpenseDashboard() {
         }
         return b.id - a.id;
       });
-  }, [categoryFilter, categoryMeta, expenses, memberFilter, monthFilter, query]);
+  }, [categoryFilter, categoryMeta, creatorFilter, expenses, memberFilter, monthFilter, query]);
 
   const filteredTotal = useMemo(
     () => filteredExpenses.reduce((sum, item) => sum + item.amount, 0),
@@ -576,6 +543,7 @@ export function YearlyExpenseDashboard() {
     setMonthFilter("all");
     setCategoryFilter("all");
     setMemberFilter("all");
+    setCreatorFilter("");
     setSelectedIds([]);
   }
 
@@ -592,11 +560,13 @@ export function YearlyExpenseDashboard() {
       monthFilter,
       categoryLabel: selectedCategory?.label ?? (categoryFilter === "all" ? null : categoryFilter),
       memberLabel: memberFilter === "all" ? null : memberExportLabel(memberFilter),
+      creatorLabel: creatorFilter || null,
       query,
       rows: rowsToExport.map((item) => ({
         date: item.date,
         categoryLabel: (categoryMeta[item.category] ?? { label: item.category }).label,
         member: item.member,
+        creator: creatorLabel(item.createdBy),
         note: item.note,
         amount: item.amount,
       })),
@@ -609,8 +579,8 @@ export function YearlyExpenseDashboard() {
   const chartMax = ticks[0];
 
   return (
-    <div className="flex w-full flex-col gap-6 px-2.5 py-4 sm:py-5">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex w-full flex-col gap-3 px-2.5 py-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-950">Báo cáo năm {year}</h1>
           <p className="text-sm text-slate-500">Tổng quan tình hình chi tiêu cả năm</p>
@@ -634,43 +604,43 @@ export function YearlyExpenseDashboard() {
         {isLoading ? <ReportLoadingOverlay label={`Đang tải báo cáo năm ${year}...`} /> : null}
         {!hasLoaded ? <div className="min-h-[28rem]" /> : null}
         {hasLoaded ? (
-      <div className={cn("flex flex-col gap-6 transition-opacity duration-300", isLoading && "pointer-events-none select-none opacity-40")}>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className={cn("flex flex-col gap-3 transition-opacity duration-300", isLoading && "pointer-events-none select-none opacity-40")}>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div className="flex items-center gap-3">
             <div className="grid h-10 w-10 place-items-center rounded-lg bg-rose-50 text-rose-600">
               <Icon className="h-5 w-5" name="banknote" />
             </div>
             <div>
-              <p className="text-sm font-medium text-slate-500">Tổng chi tiêu năm</p>
-              <p className="text-2xl font-bold text-slate-950">{currency(totalExpense)}</p>
+              <p className="text-xs font-medium text-slate-500">Tổng chi tiêu năm</p>
+              <p className="text-xl font-bold text-slate-950">{currency(totalExpense)}</p>
             </div>
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div className="flex items-center gap-3">
             <div className="grid h-10 w-10 place-items-center rounded-lg bg-blue-50 text-blue-600">
               <Icon className="h-5 w-5" name="barChart" />
             </div>
             <div>
-              <p className="text-sm font-medium text-slate-500">Trung bình tháng</p>
-              <p className="text-2xl font-bold text-slate-950">{currency(averageExpense)}</p>
+              <p className="text-xs font-medium text-slate-500">Trung bình tháng</p>
+              <p className="text-xl font-bold text-slate-950">{currency(averageExpense)}</p>
               <p className="text-xs text-slate-500">Tổng chi ÷ {elapsedMonths} tháng</p>
             </div>
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div className="flex items-center gap-3">
             <div className="grid h-10 w-10 place-items-center rounded-lg bg-emerald-50 text-emerald-600">
               <Icon className="h-5 w-5" name="briefcase" />
             </div>
             <div>
-              <p className="text-sm font-medium text-slate-500">Tổng thu nhập năm</p>
-              <p className="text-2xl font-bold text-slate-950">{currency(totalIncome)}</p>
+              <p className="text-xs font-medium text-slate-500">Tổng thu nhập năm</p>
+              <p className="text-xl font-bold text-slate-950">{currency(totalIncome)}</p>
             </div>
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div className="flex items-center gap-3">
             <div className={cn(
               "grid h-10 w-10 place-items-center rounded-lg",
@@ -679,8 +649,8 @@ export function YearlyExpenseDashboard() {
               <Icon className="h-5 w-5" name="piggyBank" />
             </div>
             <div>
-              <p className="text-sm font-medium text-slate-500">Tỷ lệ tiết kiệm</p>
-              <p className="text-2xl font-bold text-slate-950">{totalJarLimit > 0 ? `${savingsPercent}%` : "—"}</p>
+              <p className="text-xs font-medium text-slate-500">Tỷ lệ tiết kiệm</p>
+              <p className="text-xl font-bold text-slate-950">{totalJarLimit > 0 ? `${savingsPercent}%` : "—"}</p>
               <p className="text-xs text-slate-500">
                 {totalJarLimit > 0
                   ? savingsRemaining < 0
@@ -693,10 +663,10 @@ export function YearlyExpenseDashboard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-2">
-        <div className="flex h-full min-h-[360px] flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2">
+        <div className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="font-semibold text-slate-950">Biểu đồ chi tiêu 12 tháng</h2>
-          <div className="mt-4 min-h-[360px] flex-1">
+          <div className="mt-3">
             <MonthBarChart chartMax={chartMax} data={monthlyData} ticks={ticks} />
           </div>
         </div>
@@ -711,9 +681,9 @@ export function YearlyExpenseDashboard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
-      <div className="w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-4 border-b border-slate-100 p-6">
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="w-full min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-col gap-3 border-b border-slate-100 p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="font-semibold text-slate-950">Top khoản chi lớn nhất</h2>
@@ -732,8 +702,8 @@ export function YearlyExpenseDashboard() {
             </button>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_auto_auto_auto]">
-            <div className="relative">
+          <div className="grid gap-2 sm:grid-cols-2 lg:flex lg:overflow-x-auto">
+            <div className="relative lg:min-w-[150px] lg:flex-1">
               <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
                 <Icon className="h-4 w-4" name="search" />
               </span>
@@ -748,7 +718,7 @@ export function YearlyExpenseDashboard() {
             </div>
             <select
               aria-label="Lọc theo tháng"
-              className={cn(inputClass(), "w-full sm:w-40")}
+              className={cn(inputClass(), "w-full lg:w-32 lg:shrink-0")}
               onChange={(event) =>
                 setMonthFilter(event.target.value === "all" ? "all" : Number(event.target.value))
               }
@@ -763,7 +733,7 @@ export function YearlyExpenseDashboard() {
             </select>
             <select
               aria-label="Lọc theo danh mục"
-              className={cn(inputClass(), "w-full sm:w-44")}
+              className={cn(inputClass(), "w-full lg:w-36 lg:shrink-0")}
               onChange={(event) => setCategoryFilter(event.target.value as Category | "all")}
               value={categoryFilter}
             >
@@ -775,17 +745,21 @@ export function YearlyExpenseDashboard() {
               ))}
             </select>
             <select
-              aria-label="Lọc theo người"
-              className={cn(inputClass(), "w-full sm:w-44")}
+              aria-label="Lọc theo người chi"
+              className={cn(inputClass(), "w-full lg:w-36 lg:shrink-0")}
               onChange={(event) => setMemberFilter(event.target.value as FamilyMember | "all")}
               value={memberFilter}
             >
-              <option value="all">Tất cả người</option>
+              <option value="all">Tất cả người chi</option>
               {familyMembers.map((member) => (
                 <option key={member} value={member}>
                   {memberMeta[member].label} - {memberMeta[member].role}
                 </option>
               ))}
+            </select>
+            <select aria-label="Lọc theo người tạo" className={cn(inputClass(), "w-full lg:w-40 lg:shrink-0")} onChange={(event) => setCreatorFilter(event.target.value)} value={creatorFilter}>
+              <option value="">Tất cả người tạo</option>
+              {creators.map((creator) => <option key={creator} value={creator}>{creator}</option>)}
             </select>
           </div>
 
@@ -840,7 +814,7 @@ export function YearlyExpenseDashboard() {
                           isSelected && "bg-rose-50/60",
                         )}
                       >
-                        <td className="w-12 px-4 py-3">
+                        <td className="w-12 px-4 py-2">
                           <input
                             aria-label={`Chọn chi tiêu ${exp.id}`}
                             checked={isSelected}
@@ -849,10 +823,10 @@ export function YearlyExpenseDashboard() {
                             type="checkbox"
                           />
                         </td>
-                        <td className="w-[110px] whitespace-nowrap px-5 py-3 text-slate-500">
+                        <td className="w-[110px] whitespace-nowrap px-5 py-2 text-slate-500">
                           {formatExpenseDateLabel(exp.date)}
                         </td>
-                        <td className="px-5 py-3">
+                        <td className="px-5 py-2">
                           <div className="flex items-center gap-2">
                             <span className={cn("grid h-6 w-6 place-items-center rounded-md ring-1 ring-inset", meta.badge)}>
                               <Icon className="h-3.5 w-3.5" name={meta.icon} />
@@ -860,16 +834,16 @@ export function YearlyExpenseDashboard() {
                             <span className="font-medium text-slate-900">{meta.label}</span>
                           </div>
                         </td>
-                        <td className="px-5 py-3">
+                        <td className="px-5 py-2">
                           <span className={cn("inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold ring-1 ring-inset", member.badge)}>
                             <span className={cn("h-2 w-2 rounded-full", member.dot)} />
                             {member.label}
                           </span>
                         </td>
-                        <td className="max-w-[200px] overflow-hidden truncate text-ellipsis whitespace-nowrap px-5 py-3 text-slate-600" title={exp.note}>
+                        <td className="max-w-[200px] overflow-hidden truncate text-ellipsis whitespace-nowrap px-5 py-2 text-slate-600" title={exp.note}>
                           {exp.note}
                         </td>
-                        <td className="min-w-[110px] whitespace-nowrap px-5 py-3 text-right font-bold text-slate-900">
+                        <td className="min-w-[110px] whitespace-nowrap px-5 py-2 text-right font-bold text-slate-900">
                           {currency(exp.amount)}
                         </td>
                       </tr>
@@ -894,9 +868,27 @@ export function YearlyExpenseDashboard() {
         </div>
       </div>
 
-        <div className="w-full rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="mb-6 font-semibold text-slate-950">Cơ cấu chi tiêu</h2>
-          <ExpenseDonut data={categoryData} total={totalExpense} categoryMeta={categoryMeta} />
+        <div className="w-full rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold text-slate-950">Cơ cấu chi tiêu</h2>
+            <span className="text-sm font-semibold text-slate-600" title={currency(totalExpense)}>Tổng chi: {compactCurrency(totalExpense)}</span>
+          </div>
+          <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+            {categoryData.map((item) => {
+              const percent = totalExpense > 0 ? (item.amount / totalExpense) * 100 : 0;
+              return (
+                <div className="min-w-0" key={item.key}>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate font-medium text-slate-700" title={item.label}>{item.label}</span>
+                    <span className="shrink-0 font-semibold text-slate-900" title={currency(item.amount)}>{compactCurrency(item.amount)} · {Math.round(percent)}%</span>
+                  </div>
+                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-full rounded-full" style={{ width: `${percent}%`, backgroundColor: item.chart }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
       </div>

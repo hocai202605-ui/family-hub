@@ -1,4 +1,4 @@
-import { PersonalGrowthDashboard } from "../components/personal-growth-dashboard";
+import { ResponsiveGrowthDashboard } from "../components/growth-mobile-dashboard";
 import { requirePageAccess } from "@/lib/auth";
 import { defaultMemberForAccount } from "@/lib/default-member";
 
@@ -9,5 +9,5 @@ export default async function CalendarPage() {
     "CK",
   );
 
-  return <PersonalGrowthDashboard defaultMember={defaultMember} />;
+  return <ResponsiveGrowthDashboard defaultMember={defaultMember} />;
 }

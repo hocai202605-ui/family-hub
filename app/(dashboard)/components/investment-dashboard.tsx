@@ -884,6 +884,7 @@ export function InvestmentDashboard() {
   const [priceDialog, setPriceDialog] = useState(false);
   const [priceName, setPriceName] = useState("");
   const [priceDraft, setPriceDraft] = useState("");
+  const [stockQuoteDate, setStockQuoteDate] = useState<string | null>(null);
   const [priceLoading, setPriceLoading] = useState(false);
   const [priceSaving, setPriceSaving] = useState(false);
   const [query, setQuery] = useState("");
@@ -1011,35 +1012,62 @@ export function InvestmentDashboard() {
     return { key, count: items.length, cost: items.reduce((sum, item) => sum + assetCostValue(item), 0), value: items.reduce((sum, item) => sum + assetPresentValue(item), 0), pnl: items.reduce((sum, item) => sum + computePnl(item), 0) };
   }).filter((group) => group.count > 0), [investments]);
 
+  const marketPriceNames = useMemo(() => {
+    if (activeTab !== "stock" && activeTab !== "gold") return [];
+    const type = activeTab === "stock" ? "STOCK" : "GOLD";
+    const names = new Map(investments.filter((item) => item.type === type).map((item) => [item.name.trim().toLocaleLowerCase("vi"), item.name.trim()]));
+    return Array.from(names.values()).sort((a, b) => a.localeCompare(b, "vi"));
+  }, [activeTab, investments]);
+
   useEffect(() => {
-    if (!priceDialog || activeTab !== "gold" || priceName !== GOLD_PRICE_PAIR) return;
+    const isStock = activeTab === "stock" && Boolean(priceName);
+    const isGoldPair = activeTab === "gold" && priceName === GOLD_PRICE_PAIR;
+    if (!priceDialog || (!isStock && !isGoldPair)) return;
     const controller = new AbortController();
     setPriceLoading(true);
-    async function loadGoldPrice() {
+    const unavailable = isStock
+      ? "Không tải được giá HOSE. Bạn có thể nhập giá thủ công."
+      : "Không lấy được giá Phú Quý hôm nay. Bạn có thể nhập giá thủ công.";
+    async function loadMarketQuote() {
       try {
-        const response = await fetch("/api/market/gold?brand=phu-quy", { signal: controller.signal });
-        const data = (await readJsonResponse(response)) as { buyPerChi?: number; error?: string } | null;
-        if (!response.ok || typeof data?.buyPerChi !== "number" || data.buyPerChi <= PRIVATE_GOLD_DISCOUNT) {
-          throw new Error(data?.error || "Không lấy được giá Phú Quý hôm nay. Bạn có thể nhập giá thủ công.");
+        const url = isStock
+          ? `/api/market/stock?symbol=${encodeURIComponent(priceName)}`
+          : "/api/market/gold?brand=phu-quy";
+        const response = await fetch(url, { signal: controller.signal }).catch(() => null);
+        if (!response) throw new Error(unavailable);
+        const data = await readJsonResponse(response);
+        const price = isStock ? data?.price : data?.buyPerChi;
+        const date = typeof data?.date === "string" ? data.date : null;
+        if (!response.ok || typeof price !== "number" || !Number.isSafeInteger(price) ||
+          (isStock ? price <= 0 || !date : price <= PRIVATE_GOLD_DISCOUNT)) {
+          throw new Error(typeof data?.error === "string" ? data.error : unavailable);
         }
-        if (!controller.signal.aborted) setPriceDraft(String(data.buyPerChi));
+        if (!controller.signal.aborted) {
+          setPriceDraft(String(price));
+          setStockQuoteDate(isStock ? date : null);
+        }
       } catch (failure) {
         if (!controller.signal.aborted) {
-          setPriceError(failure instanceof Error ? failure.message : "Không lấy được giá Phú Quý hôm nay.");
+          setPriceError(failure instanceof Error ? failure.message : unavailable);
         }
       } finally {
         if (!controller.signal.aborted) setPriceLoading(false);
       }
     }
-    void loadGoldPrice();
+    void loadMarketQuote();
     return () => controller.abort();
   }, [activeTab, priceDialog, priceName]);
 
-  function openMarketPriceDialog() {
-    setPriceName(activeTab === "gold" ? GOLD_PRICE_PAIR : "");
+  function selectMarketPriceName(name: string) {
+    setPriceName(name);
     setPriceDraft("");
+    setStockQuoteDate(null);
     setPriceError(null);
-    setPriceLoading(activeTab === "gold");
+    setPriceLoading(name === GOLD_PRICE_PAIR || (activeTab === "stock" && Boolean(name)));
+  }
+
+  function openMarketPriceDialog() {
+    selectMarketPriceName(activeTab === "gold" ? GOLD_PRICE_PAIR : marketPriceNames.length === 1 ? marketPriceNames[0] : "");
     setPriceDialog(true);
   }
 
@@ -2426,22 +2454,22 @@ export function InvestmentDashboard() {
           <form className="mt-4 grid gap-3" onSubmit={saveMarketPrice}>
             <label className="grid gap-1 text-sm font-medium">
               {activeTab === "stock" ? "Mã cổ phiếu" : "Loại vàng"}
-              <select className={inputClass()} disabled={priceLoading || priceSaving} onChange={(event) => {
-                setPriceName(event.target.value);
-                setPriceDraft("");
-                setPriceError(null);
-                setPriceLoading(event.target.value === GOLD_PRICE_PAIR);
-              }} required value={priceName}>
+              <select className={inputClass()} disabled={priceSaving} onChange={(event) => selectMarketPriceName(event.target.value)} required value={priceName}>
                 <option value="">Chọn tài sản</option>
                 {activeTab === "gold" && <option value={GOLD_PRICE_PAIR}>Phú Quý và Tư Nhân</option>}
-                {Array.from(new Map(investments.filter((item) => item.type === (activeTab === "stock" ? "STOCK" : "GOLD")).map((item) => [item.name.trim().toLocaleLowerCase("vi"), item.name.trim()])).values()).sort((a, b) => a.localeCompare(b, "vi")).map((name) => <option key={name} value={name}>{name}</option>)}
+                {marketPriceNames.map((name) => <option key={name} value={name}>{name}</option>)}
               </select>
             </label>
             <label className="grid gap-1 text-sm font-medium">
-              {priceName === GOLD_PRICE_PAIR ? "Giá mua vào Phú Quý (VND/chỉ)" : "Giá hiện tại (VND)"}
-              <input className={inputClass()} disabled={priceLoading || priceSaving} inputMode="decimal" onChange={(event) => setPriceDraft(canonicalizeNumberInput(event.target.value))} required value={formatNumberInput(priceDraft)} />
+              {priceName === GOLD_PRICE_PAIR ? "Giá mua vào Phú Quý (VND/chỉ)" : activeTab === "stock" ? "Giá hiện tại (VND/cổ phiếu)" : "Giá hiện tại (VND)"}
+              <input className={inputClass()} disabled={priceLoading || priceSaving} inputMode="decimal" onChange={(event) => {
+                setPriceDraft(canonicalizeNumberInput(event.target.value));
+                setStockQuoteDate(null);
+                setPriceError(null);
+              }} required value={formatNumberInput(priceDraft)} />
             </label>
-            {priceLoading && <p className="text-sm text-slate-500" role="status">Đang lấy giá Phú Quý hôm nay…</p>}
+            {priceLoading && <p className="text-sm text-slate-500" role="status">{activeTab === "stock" ? `Đang lấy giá HOSE cho ${priceName}…` : "Đang lấy giá Phú Quý hôm nay…"}</p>}
+            {activeTab === "stock" && stockQuoteDate && <p className="text-sm text-slate-600">HOSE · Phiên {formatDisplayDate(stockQuoteDate)}</p>}
             {priceName === GOLD_PRICE_PAIR && parseStoredNumber(priceDraft) > PRIVATE_GOLD_DISCOUNT && (
               <p className="text-sm text-slate-700">Giá Tư Nhân: <strong>{currency(parseStoredNumber(priceDraft) - PRIVATE_GOLD_DISCOUNT)}/chỉ</strong></p>
             )}

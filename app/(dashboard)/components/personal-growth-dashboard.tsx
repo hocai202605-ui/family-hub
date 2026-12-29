@@ -498,6 +498,7 @@ export function PersonalGrowthDashboard({ defaultMember }: { defaultMember: Fami
   } | null>(null);
 
   useEffect(() => {
+    if (!window.matchMedia("(min-width: 768px)").matches) return;
     let cancelled = false;
     void fetch("/api/growth/event-categories")
       .then((response) => response.json())
@@ -539,6 +540,7 @@ export function PersonalGrowthDashboard({ defaultMember }: { defaultMember: Fami
   );
 
   useEffect(() => {
+    if (!window.matchMedia("(min-width: 768px)").matches) return;
     let cancelled = false;
     (async () => {
       setIsLoadingMonth(true);

@@ -34,3 +34,44 @@ export function toSnapshotHistory(rows: {
     };
   });
 }
+
+export function previousMonthStart(date: string): string {
+  const [year, month] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 10);
+}
+
+export function assetHistoryPoints(
+  snapshots: ReturnType<typeof toSnapshotHistory>,
+  today: string,
+  currentTotal: number | null,
+) {
+  const baselineDate = previousMonthStart(today);
+  const points = snapshots.map((snapshot) => ({
+    id: snapshot.month,
+    date: `${snapshot.month}-01`,
+    totalAssets: snapshot.totalAssets,
+    capturedAt: snapshot.capturedAt as string | null,
+    comparisonDate: snapshot.previousMonth ? `${snapshot.previousMonth}-01` : null,
+    change: snapshot.change,
+    changePercent: snapshot.changePercent,
+  }));
+
+  if (currentTotal !== null && Number.isFinite(currentTotal)) {
+    const totalAssets = Math.round(currentTotal);
+    const baseline = snapshots.find((snapshot) => `${snapshot.month}-01` === baselineDate);
+    const change = baseline ? totalAssets - baseline.totalAssets : null;
+    points.push({
+      id: "today",
+      date: today,
+      totalAssets,
+      capturedAt: null,
+      comparisonDate: baseline ? baselineDate : null,
+      change,
+      changePercent: baseline && baseline.totalAssets !== 0 && change !== null
+        ? change / Math.abs(baseline.totalAssets) * 100
+        : null,
+    });
+  }
+
+  return { points, baselineDate };
+}

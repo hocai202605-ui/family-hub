@@ -31,6 +31,33 @@ const value = load("lib/investment-value.ts").assetPresentValue;
 const { assetInvestmentCost, assetInvestmentPnl } = load("lib/investment-value.ts");
 const asset = (type, extra = {}) => ({ type, quantity: 2, purchasePrice: 100, currentPrice: 120, ...extra });
 
+test("today compares with day 1 of the previous month and keeps the current month snapshot separate", () => {
+  const snapshots = utils.toSnapshotHistory([
+    { month: "2026-12", totalAssets: 80n, investmentCount: 1, capturedAt: new Date("2026-12-01T00:00:00Z") },
+    { month: "2027-01", totalAssets: 90n, investmentCount: 1, capturedAt: new Date("2027-01-01T00:00:00Z") },
+  ]);
+  const { points, baselineDate } = utils.assetHistoryPoints(snapshots, "2027-01-01", 100);
+  assert.equal(baselineDate, "2026-12-01");
+  assert.equal(points[1].date, points[2].date);
+  assert.notEqual(points[1].id, points[2].id);
+  assert.equal(points[2].comparisonDate, baselineDate);
+  assert.equal(points[2].change, 20);
+  assert.equal(points[2].changePercent, 25);
+  assert.equal(points[2].capturedAt, null);
+});
+
+test("today is shown without inventing a baseline when the previous month is missing", () => {
+  const snapshots = utils.toSnapshotHistory([
+    { month: "2026-10", totalAssets: 80n, investmentCount: 1, capturedAt: new Date("2026-10-01T00:00:00Z") },
+  ]);
+  const withGap = utils.assetHistoryPoints(snapshots, "2026-12-29", 100);
+  assert.equal(withGap.baselineDate, "2026-11-01");
+  assert.equal(withGap.points.at(-1).change, null);
+  assert.equal(withGap.points.at(-1).comparisonDate, null);
+  assert.equal(utils.assetHistoryPoints([], "2026-12-29", 100).points[0].id, "today");
+  assert.equal(utils.assetHistoryPoints([], "2026-12-29", null).points.length, 0);
+});
+
 test("investment PnL excludes repayments and interest without changing the saved asset valuation", () => {
   for (const type of ["OVERDRAFT_REPAY", "DEBT_INTEREST"]) {
     const item = asset(type, { currentPrice: 0 });

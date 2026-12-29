@@ -4,7 +4,7 @@ import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "reac
 import { readMoney } from "@/app/utils/read-money";
 import { vietnamToday } from "@/lib/vietnam-date";
 import { PRIVATE_GOLD_DISCOUNT } from "@/lib/gold-pricing";
-import { formatDisplayDate } from "@/lib/display-date";
+import { formatDisplayDate, parseDisplayDate } from "@/lib/display-date";
 import { DateField } from "./date-field";
 import { Icon, IconName } from "./icons";
 import { assetInvestmentCost, assetInvestmentPnl, assetPresentValue } from "@/lib/investment-value";
@@ -283,6 +283,20 @@ function formatShortCurrency(value: number) {
 
 function dateLabel(date: string) {
   return formatDisplayDate(date);
+}
+
+function savingMaturityLabel(depositDate: string, term?: string | null) {
+  const date = parseDisplayDate(depositDate);
+  const months = Number(term);
+  if (!date || !Number.isSafeInteger(months) || months < 1) return "—";
+
+  const [year, month, day] = date.split("-").map(Number);
+  const maturity = new Date(Date.UTC(year, month + months, 0));
+  if (!Number.isFinite(maturity.getTime()) || maturity.getUTCFullYear() > 9999) return "—";
+
+  // If the target month is shorter, use its last day.
+  maturity.setUTCDate(Math.min(day, maturity.getUTCDate()));
+  return dateLabel(maturity.toISOString().slice(0, 10));
 }
 
 function Card({ children, className }: { children: ReactNode; className?: string }) {
@@ -832,6 +846,10 @@ function InvestmentCard({
                 <span className="font-medium text-slate-700">{inv.interestRate}%/năm{inv.term ? ` · ${inv.term} tháng` : ""}</span>
               </div>
             ) : null}
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">Ngày đáo hạn dự kiến</span>
+              <span className="font-medium text-slate-700">{savingMaturityLabel(inv.date, inv.term)}</span>
+            </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Lãi dự kiến</span>
               <span className="font-bold text-emerald-600">+{currency(pnl)}</span>
@@ -1644,6 +1662,7 @@ export function InvestmentDashboard() {
             <th className="px-3 py-3 text-right font-semibold">Số tiền gửi</th>
             <th className="px-3 py-3 text-right font-semibold">Lãi suất</th>
             <th className="px-3 py-3 text-right font-semibold">Kỳ hạn</th>
+            <th className="whitespace-nowrap px-3 py-3 font-semibold">Ngày đáo hạn dự kiến</th>
             <th className="px-3 py-3 text-right font-semibold">Lãi dự kiến</th>
             <th className="px-3 py-3 text-right font-semibold">Tổng đáo hạn</th>
             <th className="px-3 py-3 text-right font-semibold">Thao tác</th>
@@ -1658,6 +1677,7 @@ export function InvestmentDashboard() {
                 <td className="px-3 py-3 text-right font-semibold text-slate-900">{currency(depositAmount)}</td>
                 <td className="px-3 py-3 text-right text-slate-700">{inv.interestRate ? `${inv.interestRate}%/năm` : "—"}</td>
                 <td className="px-3 py-3 text-right text-slate-700">{inv.term ? `${inv.term} tháng` : "—"}</td>
+                <td className="whitespace-nowrap px-3 py-3 text-slate-700">{savingMaturityLabel(inv.date, inv.term)}</td>
                 <td className="px-3 py-3 text-right font-bold text-emerald-600">+{currency(pnl)}</td>
                 <td className="px-3 py-3 text-right font-bold text-slate-900">{currency(depositAmount + pnl)}</td>
               </>
@@ -1966,6 +1986,7 @@ export function InvestmentDashboard() {
         </div>
 
         {memberDateFields()}
+        <p className="text-sm text-slate-600">Ngày đáo hạn dự kiến: <strong>{savingMaturityLabel(form.date, form.term)}</strong></p>
         {noteField()}
         {formButtons()}
       </form>
@@ -2188,6 +2209,9 @@ export function InvestmentDashboard() {
 
 
   function renderOverview() {
+    const today = vietnamToday();
+    const assetTotalToday = isLoading || error ? null : investments.reduce((sum, item) =>
+      item.date <= today ? sum + assetPresentValue(item) : sum, 0);
     return (
       <>
         <Card className="p-3 sm:p-4">
@@ -2204,9 +2228,9 @@ export function InvestmentDashboard() {
           <Card className="p-5">
             <div className="mb-5">
               <h2 className="text-xl font-bold text-slate-950">Tổng tài sản theo tháng</h2>
-              <p className="mt-1 text-sm text-slate-500">Tự chốt ngày 1 hằng tháng theo giờ Việt Nam, dùng giá tài sản đã lưu. Các mốc đã chốt giữ nguyên.</p>
+              <p className="mt-1 text-sm text-slate-500">So sánh tài sản hôm nay với mốc chốt ngày 1 tháng trước, theo giờ Việt Nam.</p>
             </div>
-            <MonthlyAssetHistory />
+            <MonthlyAssetHistory today={today} currentTotal={assetTotalToday} />
           </Card>
 
           {/* Donut chart */}

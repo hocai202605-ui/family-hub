@@ -714,9 +714,14 @@ function GoldMonthlyBarChart({ data }: { data: Investment[] }) {
   );
 }
 
-function AssetOverviewDonut({ type, cost, value, quantity }: { type: "GOLD" | "STOCK"; cost: number; value: number; quantity: number }) {
-  const isGold = type === "GOLD";
-  const baseColor = assetMeta[type].chart;
+const ASSET_OVERVIEW_CHARTS = {
+  gold: { title: "Tổng quan tài sản vàng", unit: "chỉ", color: assetMeta.GOLD.chart, quantityClass: "text-amber-700" },
+  stock: { title: "Tổng quan chứng khoán", unit: "cổ phiếu", color: assetMeta.STOCK.chart, quantityClass: "text-blue-700" },
+  fund: { title: "Tổng quan chứng chỉ quỹ", unit: "CCQ", color: assetMeta.FUND_DCDS.chart, quantityClass: "text-indigo-700" },
+};
+
+function AssetOverviewDonut({ tab, cost, value, quantity }: { tab: keyof typeof ASSET_OVERVIEW_CHARTS; cost: number; value: number; quantity: number }) {
+  const { title, unit, color: baseColor, quantityClass } = ASSET_OVERVIEW_CHARTS[tab];
   const change = value - cost;
   const total = Math.max(cost, value);
   const basePercent = total > 0 ? Math.min(cost, value) / total * 100 : 0;
@@ -724,7 +729,7 @@ function AssetOverviewDonut({ type, cost, value, quantity }: { type: "GOLD" | "S
 
   return (
     <div className="mb-4 border-b border-slate-100 pb-4">
-      <h2 className="text-sm font-semibold text-slate-900">{isGold ? "Tổng quan tài sản vàng" : "Tổng quan chứng khoán"}</h2>
+      <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
       <div className="mt-3 grid justify-items-center gap-3">
         <div className="relative grid size-40 place-items-center">
           <svg aria-hidden="true" className="absolute inset-0 h-full w-full -rotate-90" viewBox="0 0 160 160">
@@ -736,7 +741,7 @@ function AssetOverviewDonut({ type, cost, value, quantity }: { type: "GOLD" | "S
           <div className="relative text-center">
             <p className="text-xs text-slate-500">Giá trị hiện tại</p>
             <p className="text-sm font-bold text-slate-950">{formatShortCurrency(value)}</p>
-            <p className={cn("text-xs font-semibold", isGold ? "text-amber-700" : "text-blue-700")}>{formatQtyVi(quantity)} {isGold ? "chỉ" : "cổ phiếu"}</p>
+            <p className={cn("text-xs font-semibold", quantityClass)}>{formatQtyVi(quantity)} {unit}</p>
           </div>
         </div>
         {total > 0 && (
@@ -2370,8 +2375,8 @@ export function InvestmentDashboard() {
       
       {/* Right side chart for category */}
       <Card className="p-5 xl:sticky xl:top-24 order-1 xl:order-2">
-        {(activeTab === "gold" || activeTab === "stock") && categoryAssets.length > 0 && (
-          <AssetOverviewDonut type={activeTab === "gold" ? "GOLD" : "STOCK"} cost={categoryCost} value={categoryTotalAssets} quantity={quantity} />
+        {supportsGroups && categoryAssets.length > 0 && (
+          <AssetOverviewDonut tab={activeTab} cost={categoryCost} value={categoryTotalAssets} quantity={quantity} />
         )}
         {["gold", "stock", "saving", "other", "fund"].includes(activeTab) ? (
           <div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-slate-500">Tổng vốn</p><p className="font-bold">{currency(categoryCost)}</p></div><div><p className="text-slate-500">Giá vốn TB</p><p className="font-bold">{sameAsset && quantity ? currency(categoryCost / quantity) : "—"}</p></div><div><p className="text-slate-500">Giá trị hiện tại</p><p className="font-bold">{currency(categoryTotalAssets)}</p></div><div><p className="text-slate-500">Lãi/Lỗ</p><p className={cn("font-bold", categoryPnl < 0 ? "text-rose-600" : "text-emerald-700")}>{currency(categoryPnl)}</p></div></div>

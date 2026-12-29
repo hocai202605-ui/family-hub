@@ -32,6 +32,12 @@ function subscribeDesktop(notify: () => void) {
 }
 
 function isDesktopViewport() { return window.matchMedia("(min-width: 1280px)").matches; }
+function subscribeMobile(notify: () => void) {
+  const media = window.matchMedia("(min-width: 768px)");
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+}
+function isMobileViewport() { return !window.matchMedia("(min-width: 768px)").matches; }
 function serverViewport() { return false; }
 
 function cn(...classes: Array<string | false | null | undefined>) {
@@ -130,7 +136,9 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
 }) {
   const today = vietnamToday();
   const isDesktop = useSyncExternalStore(subscribeDesktop, isDesktopViewport, serverViewport);
+  const isMobile = useSyncExternalStore(subscribeMobile, isMobileViewport, serverViewport);
   const [view, setView] = useState<"list" | "month">("list");
+  const [mobileTab, setMobileTab] = useState<"month" | "list">("month");
   const [monthFilter, setMonthFilter] = useState(0);
   const [calendarMonth, setCalendarMonth] = useState<number | null>(null);
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -158,7 +166,7 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
   const activeMonth = calendarMonth ?? (today.startsWith(year)
     ? monthOf(today)
     : monthOf(yearEvents.find((event) => event.date >= today)?.date ?? yearEvents[0]?.date ?? "0000-01"));
-  const monthView = !isDesktop && view === "month";
+  const monthView = isMobile ? mobileTab === "month" : !isDesktop && view === "month";
   const filterText = query.trim().toLocaleLowerCase("vi");
   const matchesFilters = (event: GrowthEvent) =>
     (!monthFilter || monthOf(event.date) === monthFilter) &&
@@ -338,40 +346,44 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
   }
 
   return (
-    <section className="grid min-w-0 gap-3 sm:gap-4">
-      <header className="flex min-w-0 items-center justify-between gap-2">
+    <section className={cn("grid min-w-0 gap-3 sm:gap-4", isMobile && "pb-[calc(5rem+env(safe-area-inset-bottom))]")}>
+      <header className={cn("flex min-w-0 items-center justify-between gap-2", isMobile && "sticky top-16 z-10 -mx-3 border-b border-slate-200 bg-[#fffaf3] px-3 py-2 sm:-mx-5 sm:px-5")}>
         <h1 className="text-base font-bold tracking-tight text-slate-950 sm:text-2xl">Sự kiện gia đình</h1>
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <select aria-label="Chọn năm" className={cn(fieldClass, "text-sm")} onChange={(event) => changeYear(event.target.value)} value={year}>
             {availableYears.map((option) => <option key={option} value={option}>{option}</option>)}
           </select>
           <button className={primaryClass} disabled={categoryList.length === 0} onClick={openCreate} type="button">
-            <Icon className="size-3.5" name="plus" /> Thêm sự kiện
+            <Icon className="size-3.5" name="plus" /> {isMobile ? "Thêm" : "Thêm sự kiện"}
           </button>
         </div>
       </header>
 
-      <dl aria-label="Tổng quan sự kiện" className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 md:grid-cols-4">
+      {(!isMobile || monthView) && <dl aria-label="Tổng quan sự kiện" className={isMobile
+        ? "grid grid-cols-4 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200"
+        : "grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 md:grid-cols-4"}>
         {[
           ["Tổng sự kiện", yearEvents.length],
           ["Đã diễn ra", occurred],
           ["Sắp tới 7 ngày", upcoming7],
           ["Sắp tới 30 ngày", upcoming30],
         ].map(([label, value]) => (
-          <div className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 sm:px-3 sm:py-2" key={label}>
-            <dt className="text-xs font-medium text-slate-600 sm:text-sm">{label}</dt>
+          <div className={isMobile
+            ? "grid min-w-0 justify-items-center gap-0.5 bg-white px-1 py-1.5 text-center"
+            : "flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 sm:px-3 sm:py-2"} key={label}>
+            <dt className={isMobile ? "text-[10px] font-medium leading-tight text-slate-600" : "text-xs font-medium text-slate-600 sm:text-sm"}>{label}</dt>
             <dd className="text-base font-bold tabular-nums text-slate-900">{summaryUnavailable ? "—" : value}</dd>
           </div>
         ))}
-      </dl>
+      </dl>}
 
       {loadError && <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert">{loadError}<button className="shrink-0 font-semibold underline" onClick={onChanged} type="button">Thử lại</button></div>}
 
-      <div aria-label="Kiểu hiển thị sự kiện" className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 xl:hidden" role="group">
+      {!isMobile && <div aria-label="Kiểu hiển thị sự kiện" className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 xl:hidden" role="group">
         {([["list", "Danh sách"], ["month", "Lịch tháng"]] as const).map(([mode, label]) => (
           <button aria-pressed={view === mode} className={cn("min-h-9 rounded-lg text-sm font-semibold", view === mode ? "bg-white text-slate-950 shadow-sm" : "text-slate-600")} key={mode} onClick={() => changeView(mode)} type="button">{label}</button>
         ))}
-      </div>
+      </div>}
 
       {monthView && (
         <div className="rounded-xl border border-slate-200 bg-white p-2.5 xl:hidden">
@@ -396,7 +408,7 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
                 <select aria-label="Lọc theo tháng" className={cn(fieldClass, "text-sm")} onChange={(event) => {
                   const month = Number(event.target.value);
                   setMonthFilter(month);
-                  if (month) setCalendarMonth(month);
+                  if (month && !isMobile) setCalendarMonth(month);
                 }} value={monthFilter}>
                   <option value={0}>Tất cả tháng</option>
                   {MONTHS.map((month) => <option key={month} value={month}>Tháng {month}</option>)}
@@ -409,15 +421,21 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
             </div>
           )}
 
+          {isMobile && monthView && (
+            <div className="flex min-h-9 items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900">Sự kiện tháng{selectedDay ? ` · ${displayDay(selectedDay)}` : ""}</h2>
+              {selectedDay && <button className="min-h-9 shrink-0 px-1 text-xs font-semibold text-slate-700 underline" onClick={() => setSelectedDay(null)} type="button">Xem cả tháng</button>}
+            </div>
+          )}
           <div className="space-y-3 xl:max-h-[calc(100dvh-9rem)] xl:overflow-y-auto xl:pr-1" ref={listRef}>
             {isLoading && !yearEvents.length ? <p className="py-6 text-center text-sm text-slate-500" role="status">Đang tải sự kiện…</p> : groups.size === 0 ? (
               <p className="py-6 text-center text-sm text-slate-500">{loadError ? "Chưa tải được sự kiện." : monthView ? selectedDay ? "Ngày này chưa có sự kiện." : "Tháng này chưa có sự kiện." : "Không có sự kiện khớp bộ lọc."}</p>
             ) : Array.from(groups, ([month, items]) => (
               <section className="pt-2" key={month}>
-                <h2 className="mb-1.5 flex items-center justify-between text-sm font-semibold text-slate-700">
+                {(!isMobile || !monthView) && <h2 className="mb-1.5 flex items-center justify-between text-sm font-semibold text-slate-700">
                   {monthView && selectedDay ? `Sự kiện ngày ${displayDay(selectedDay)}` : `Tháng ${month}`}
                   {monthView && selectedDay && <button className="min-h-8 text-xs font-medium text-slate-600 underline" onClick={() => setSelectedDay(null)} type="button">Bỏ chọn ngày</button>}
-                </h2>
+                </h2>}
                 <ul className="space-y-1.5">
                   {items.map((item) => {
                     const days = daysUntil(item.date, today);
@@ -469,6 +487,26 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
           </div>
         )}
       </div>
+
+      {isMobile && (
+        <nav aria-label="Các tab sự kiện gia đình" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 gap-1 border-t border-slate-200 bg-white px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">
+          {([["month", "Tổng quan & Lịch", "calendar"], ["list", "Danh sách", "search"]] as const).map(([tab, label, icon]) => (
+            <button
+              aria-pressed={mobileTab === tab}
+              className={cn("grid min-h-12 min-w-0 content-center justify-items-center gap-0.5 rounded-lg text-xs font-semibold", mobileTab === tab ? "bg-slate-900 text-white" : "text-slate-600")}
+              key={tab}
+              onClick={() => {
+                if (tab === mobileTab) return;
+                setMobileTab(tab);
+                window.scrollTo({ top: 0, behavior: "instant" });
+              }}
+              type="button"
+            >
+              <Icon className="size-[18px]" name={icon} />{label}
+            </button>
+          ))}
+        </nav>
+      )}
 
       {form && (
         <dialog

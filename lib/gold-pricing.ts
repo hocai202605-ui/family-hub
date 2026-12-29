@@ -1,0 +1,1 @@
+export const PRIVATE_GOLD_DISCOUNT = 1_000_000;

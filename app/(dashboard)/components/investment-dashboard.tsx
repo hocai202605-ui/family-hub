@@ -3,6 +3,7 @@
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { readMoney } from "@/app/utils/read-money";
 import { vietnamToday } from "@/lib/vietnam-date";
+import { PRIVATE_GOLD_DISCOUNT } from "@/lib/gold-pricing";
 import { formatDisplayDate } from "@/lib/display-date";
 import { DateField } from "./date-field";
 import { Icon, IconName } from "./icons";
@@ -70,6 +71,7 @@ function usesQuantityPresets(type: AssetType) {
 }
 
 const QUANTITY_PRESETS = ["0.5", "1", "2", "3", "4", "5"] as const;
+const GOLD_PRICE_PAIR = "__gold_price_pair__";
 
 /** Canonical stored value uses JS decimal (14000000, 0.5). Display is vi-VN: 14.000.000 / 0,5. */
 function parseStoredNumber(canonical: string) {
@@ -712,149 +714,38 @@ function GoldMonthlyBarChart({ data }: { data: Investment[] }) {
   );
 }
 
-// ─── Gold Right Panel (Donut + Collapsible Monthly Chart) ───────────────────
-
-function GoldRightPanel({ categoryAssets }: { categoryAssets: Investment[] }) {
-  const [chartOpen, setChartOpen] = useState(false);
-
-  const totalCost = categoryAssets.reduce((sum, inv) => sum + inv.purchasePrice * inv.quantity, 0);
-  const totalPresent = categoryAssets.reduce((sum, inv) => sum + assetPresentValue(inv), 0);
-  const totalChi = categoryAssets.reduce((sum, inv) => sum + inv.quantity, 0);
-  const totalProfit = totalPresent - totalCost;
-  const costPercent = totalPresent > 0 ? Math.round((totalCost / totalPresent) * 100) : 0;
-  const profitPercent = totalPresent > 0 ? 100 - costPercent : 0;
-
-  const radius = 64;
-  const circumference = 2 * Math.PI * radius;
-  const costLength = totalPresent > 0 ? (totalCost / totalPresent) * circumference : 0;
-  const profitLength = totalPresent > 0 ? (Math.max(totalProfit, 0) / totalPresent) * circumference : 0;
+function AssetOverviewDonut({ type, cost, value, quantity }: { type: "GOLD" | "STOCK"; cost: number; value: number; quantity: number }) {
+  const isGold = type === "GOLD";
+  const baseColor = assetMeta[type].chart;
+  const change = value - cost;
+  const total = Math.max(cost, value);
+  const basePercent = total > 0 ? Math.min(cost, value) / total * 100 : 0;
+  const changeColor = change < 0 ? "#f43f5e" : "#10b981";
 
   return (
-    <div className="space-y-6">
-      {/* Donut: Investment vs Profit */}
-      <div>
-        <div className="mb-5">
-          <h2 className="text-xl font-bold text-slate-950">Tổng quan tài sản Vàng</h2>
-          <p className="mt-1 text-sm text-slate-500">Vốn đầu tư và lợi nhuận.</p>
-        </div>
-
-        {categoryAssets.length === 0 ? (
-          <div className="grid h-48 place-items-center text-sm italic text-slate-400">
-            Chưa có tài sản vàng
+    <div className="mb-4 border-b border-slate-100 pb-4">
+      <h2 className="text-sm font-semibold text-slate-900">{isGold ? "Tổng quan tài sản vàng" : "Tổng quan chứng khoán"}</h2>
+      <div className="mt-3 grid justify-items-center gap-3">
+        <div className="relative grid size-40 place-items-center">
+          <svg aria-hidden="true" className="absolute inset-0 h-full w-full -rotate-90" viewBox="0 0 160 160">
+            <circle cx="80" cy="80" r="64" fill="none" stroke={total > 0 ? changeColor : "#e2e8f0"} strokeWidth="18" />
+            {basePercent > 0 && (
+              <circle cx="80" cy="80" r="64" fill="none" stroke={baseColor} strokeWidth="18" pathLength="100" strokeDasharray={`${basePercent} 100`} />
+            )}
+          </svg>
+          <div className="relative text-center">
+            <p className="text-xs text-slate-500">Giá trị hiện tại</p>
+            <p className="text-sm font-bold text-slate-950">{formatShortCurrency(value)}</p>
+            <p className={cn("text-xs font-semibold", isGold ? "text-amber-700" : "text-blue-700")}>{formatQtyVi(quantity)} {isGold ? "chỉ" : "cổ phiếu"}</p>
           </div>
-        ) : (
-          <div className="grid gap-6 lg:grid-cols-[180px_1fr] lg:items-center">
-            <div className="relative mx-auto h-44 w-44">
-              <svg className="h-full w-full -rotate-90" viewBox="0 0 180 180">
-                <circle cx="90" cy="90" fill="none" r={radius} stroke="#f1f5f9" strokeWidth="22" />
-                {/* Cost segment (gold/yellow) */}
-                <circle
-                  cx="90" cy="90" fill="none" r={radius}
-                  stroke="#eab308" strokeWidth="22"
-                  strokeDasharray={`${costLength} ${circumference}`}
-                  strokeDashoffset={0}
-                  strokeLinecap="round"
-                />
-                {/* Profit segment */}
-                {totalProfit > 0 && (
-                  <circle
-                    cx="90" cy="90" fill="none" r={radius}
-                    stroke="#10b981" strokeWidth="22"
-                    strokeDasharray={`${profitLength} ${circumference}`}
-                    strokeDashoffset={-costLength}
-                    strokeLinecap="round"
-                  />
-                )}
-              </svg>
-              <div className="absolute inset-0 grid place-items-center text-center">
-                <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Tổng giá trị</p>
-                  <p className="mt-0.5 text-xs font-bold text-slate-950">{formatShortCurrency(totalPresent)}</p>
-                  <p className="mt-0.5 text-[11px] font-semibold text-amber-700">{formatQtyVi(totalChi)} chỉ</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <div className="flex items-center justify-between gap-2 text-sm">
-                  <div className="flex items-center gap-2 font-medium text-slate-800">
-                    <span className="h-3 w-3 rounded-sm bg-amber-400" />
-                    Số chỉ
-                  </div>
-                  <span className="text-xs font-semibold text-amber-800">{formatQtyVi(totalChi)} chỉ</span>
-                </div>
-              </div>
-              {/* Cost row */}
-              <div>
-                <div className="flex items-center justify-between gap-2 text-sm">
-                  <div className="flex items-center gap-2 font-medium text-slate-800">
-                    <span className="h-3 w-3 rounded-sm bg-yellow-500" />
-                    Vốn đầu tư
-                  </div>
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <span className="font-semibold text-slate-700">{formatShortCurrency(totalCost)}</span>
-                    <span className="text-slate-400">·</span>
-                    <span className="text-slate-500">{costPercent}%</span>
-                  </div>
-                </div>
-                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
-                  <div className="h-full rounded-full bg-yellow-500 transition-all" style={{ width: `${costPercent}%` }} />
-                </div>
-              </div>
-              {/* Profit row */}
-              <div>
-                <div className="flex items-center justify-between gap-2 text-sm">
-                  <div className="flex items-center gap-2 font-medium text-slate-800">
-                    <span className={cn("h-3 w-3 rounded-sm", totalProfit >= 0 ? "bg-emerald-500" : "bg-rose-500")} />
-                    {totalProfit >= 0 ? "Lợi nhuận" : "Lỗ"}
-                  </div>
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <span className={cn("font-semibold", totalProfit >= 0 ? "text-emerald-600" : "text-rose-600")}>
-                      {totalProfit >= 0 ? "+" : ""}{formatShortCurrency(totalProfit)}
-                    </span>
-                    <span className="text-slate-400">·</span>
-                    <span className={cn("font-medium", totalProfit >= 0 ? "text-emerald-500" : "text-rose-500")}>
-                      {totalProfit >= 0 ? "+" : ""}{profitPercent}%
-                    </span>
-                  </div>
-                </div>
-                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className={cn("h-full rounded-full transition-all", totalProfit >= 0 ? "bg-emerald-500" : "bg-rose-500")}
-                    style={{ width: `${Math.abs(profitPercent)}%` }}
-                  />
-                </div>
-              </div>
-            </div>
+        </div>
+        {total > 0 && (
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-slate-600">
+            <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ backgroundColor: baseColor }} />{change < 0 ? "Giá trị hiện tại" : "Tổng vốn"}</span>
+            {change !== 0 && <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ backgroundColor: changeColor }} />{change < 0 ? "Lỗ" : "Lãi"}</span>}
           </div>
         )}
       </div>
-
-      {/* Collapsible Monthly Chart */}
-      {categoryAssets.length > 0 && (
-        <div className="border-t border-slate-100 pt-4">
-          <button
-            type="button"
-            className="flex w-full items-center justify-between gap-2 rounded-lg px-1 py-2 text-left transition hover:bg-slate-50"
-            onClick={() => setChartOpen((v) => !v)}
-          >
-            <div>
-              <h3 className="text-sm font-bold text-slate-800">Biểu đồ Mua Vàng theo tháng</h3>
-              <p className="text-xs text-slate-500">Khối lượng và số tiền đầu tư.</p>
-            </div>
-            <Icon
-              name="chevronRight"
-              className={cn("h-4 w-4 text-slate-400 transition-transform", chartOpen && "rotate-90")}
-            />
-          </button>
-          {chartOpen && (
-            <div className="mt-3">
-              <GoldMonthlyBarChart data={categoryAssets} />
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }
@@ -993,6 +884,7 @@ export function InvestmentDashboard() {
   const [priceDialog, setPriceDialog] = useState(false);
   const [priceName, setPriceName] = useState("");
   const [priceDraft, setPriceDraft] = useState("");
+  const [priceLoading, setPriceLoading] = useState(false);
   const [priceSaving, setPriceSaving] = useState(false);
   const [query, setQuery] = useState("");
   const [form, setForm] = useState<InvestmentForm>(createEmptyForm);
@@ -1119,21 +1011,71 @@ export function InvestmentDashboard() {
     return { key, count: items.length, cost: items.reduce((sum, item) => sum + assetCostValue(item), 0), value: items.reduce((sum, item) => sum + assetPresentValue(item), 0), pnl: items.reduce((sum, item) => sum + computePnl(item), 0) };
   }).filter((group) => group.count > 0), [investments]);
 
+  useEffect(() => {
+    if (!priceDialog || activeTab !== "gold" || priceName !== GOLD_PRICE_PAIR) return;
+    const controller = new AbortController();
+    setPriceLoading(true);
+    async function loadGoldPrice() {
+      try {
+        const response = await fetch("/api/market/gold?brand=phu-quy", { signal: controller.signal });
+        const data = (await readJsonResponse(response)) as { buyPerChi?: number; error?: string } | null;
+        if (!response.ok || typeof data?.buyPerChi !== "number" || data.buyPerChi <= PRIVATE_GOLD_DISCOUNT) {
+          throw new Error(data?.error || "Không lấy được giá Phú Quý hôm nay. Bạn có thể nhập giá thủ công.");
+        }
+        if (!controller.signal.aborted) setPriceDraft(String(data.buyPerChi));
+      } catch (failure) {
+        if (!controller.signal.aborted) {
+          setPriceError(failure instanceof Error ? failure.message : "Không lấy được giá Phú Quý hôm nay.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setPriceLoading(false);
+      }
+    }
+    void loadGoldPrice();
+    return () => controller.abort();
+  }, [activeTab, priceDialog, priceName]);
+
+  function openMarketPriceDialog() {
+    setPriceName(activeTab === "gold" ? GOLD_PRICE_PAIR : "");
+    setPriceDraft("");
+    setPriceError(null);
+    setPriceLoading(activeTab === "gold");
+    setPriceDialog(true);
+  }
+
   async function saveMarketPrice(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (priceLoading || priceSaving) return;
     const price = parseStoredNumber(priceDraft);
     if (!priceName || !Number.isFinite(price) || price <= 0 || (activeTab !== "gold" && activeTab !== "stock")) {
       setPriceError("Chọn tài sản và nhập giá lớn hơn 0.");
       return;
     }
+    const updateGoldPair = activeTab === "gold" && priceName === GOLD_PRICE_PAIR;
+    if (updateGoldPair && (!Number.isSafeInteger(price) || price <= PRIVATE_GOLD_DISCOUNT)) {
+      setPriceError("Giá Phú Quý phải là số nguyên lớn hơn 1.000.000 đ/chỉ.");
+      return;
+    }
     setPriceSaving(true);
     setPriceError(null);
     try {
-      const response = await fetch("/api/investments/market-price", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: activeTab === "gold" ? "GOLD" : "STOCK", name: priceName, currentPrice: price }) });
-      if (!response.ok) throw new Error("Không thể cập nhật giá thị trường.");
-      const data = (await response.json()) as { ids: number[]; currentPrice: number };
-      const ids = new Set(data.ids);
-      setInvestments((current) => current.map((item) => ids.has(item.id) ? { ...item, currentPrice: data.currentPrice } : item));
+      const payload = updateGoldPair
+        ? { type: "GOLD", phuQuyPrice: price }
+        : { type: activeTab === "gold" ? "GOLD" : "STOCK", name: priceName, currentPrice: price };
+      const response = await fetch("/api/investments/market-price", {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
+      type PriceUpdate = { ids: number[]; currentPrice: number };
+      const data = (await readJsonResponse(response)) as PriceUpdate | { updates: PriceUpdate[] } | { error: string } | null;
+      if (!data || "error" in data || !response.ok) {
+        throw new Error(data && "error" in data ? data.error : "Không thể cập nhật giá thị trường.");
+      }
+      const updates = "updates" in data ? data.updates : [data];
+      const priceById = new Map(updates.flatMap(({ ids, currentPrice }) => ids.map((id) => [id, currentPrice] as const)));
+      setInvestments((current) => current.map((item) => {
+        const currentPrice = priceById.get(item.id);
+        return currentPrice === undefined ? item : { ...item, currentPrice };
+      }));
       setPriceDialog(false);
     } catch (failure) {
       setPriceError(failure instanceof Error ? failure.message : "Không thể cập nhật giá thị trường.");
@@ -2287,12 +2229,12 @@ export function InvestmentDashboard() {
             <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
               {/* Gold price button */}
               {activeTab === "gold" && (
-                <Button variant="outline" onClick={() => { setPriceName(""); setPriceDraft(""); setPriceError(null); setPriceDialog(true); }}>
+                <Button variant="outline" onClick={openMarketPriceDialog}>
                   <Icon name="sparkles" className="w-4 h-4 text-yellow-500" />
                   Cập nhật giá
                 </Button>
               )}
-              {activeTab === "stock" && <Button variant="outline" onClick={() => { setPriceName(""); setPriceDraft(""); setPriceError(null); setPriceDialog(true); }}>Cập nhật giá</Button>}
+              {activeTab === "stock" && <Button variant="outline" onClick={openMarketPriceDialog}>Cập nhật giá</Button>}
               {/* CCQ price button */}
               {activeTab === "fund" && (
                 <Button variant="outline" onClick={fetchCcqPrices} disabled={isFetchingCcq}>
@@ -2400,6 +2342,9 @@ export function InvestmentDashboard() {
       
       {/* Right side chart for category */}
       <Card className="p-5 xl:sticky xl:top-24 order-1 xl:order-2">
+        {(activeTab === "gold" || activeTab === "stock") && categoryAssets.length > 0 && (
+          <AssetOverviewDonut type={activeTab === "gold" ? "GOLD" : "STOCK"} cost={categoryCost} value={categoryTotalAssets} quantity={quantity} />
+        )}
         {["gold", "stock", "saving", "other", "fund"].includes(activeTab) ? (
           <div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-slate-500">Tổng vốn</p><p className="font-bold">{currency(categoryCost)}</p></div><div><p className="text-slate-500">Giá vốn TB</p><p className="font-bold">{sameAsset && quantity ? currency(categoryCost / quantity) : "—"}</p></div><div><p className="text-slate-500">Giá trị hiện tại</p><p className="font-bold">{currency(categoryTotalAssets)}</p></div><div><p className="text-slate-500">Lãi/Lỗ</p><p className={cn("font-bold", categoryPnl < 0 ? "text-rose-600" : "text-emerald-700")}>{currency(categoryPnl)}</p></div></div>
         ) : (
@@ -2479,10 +2424,29 @@ export function InvestmentDashboard() {
           <h2 className="text-lg font-bold" id="market-price-title">Cập nhật giá thị trường</h2>
           <p className="mt-1 text-xs text-slate-500">Giá được áp dụng cho tất cả lô cùng {activeTab === "stock" ? "mã cổ phiếu" : "loại vàng"}.</p>
           <form className="mt-4 grid gap-3" onSubmit={saveMarketPrice}>
-            <label className="grid gap-1 text-sm font-medium">{activeTab === "stock" ? "Mã cổ phiếu" : "Loại vàng"}<select className={inputClass()} onChange={(event) => setPriceName(event.target.value)} required value={priceName}><option value="">Chọn tài sản</option>{Array.from(new Map(investments.filter((item) => item.type === (activeTab === "stock" ? "STOCK" : "GOLD")).map((item) => [item.name.trim().toLocaleLowerCase("vi"), item.name.trim()])).values()).sort((a, b) => a.localeCompare(b, "vi")).map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
-            <label className="grid gap-1 text-sm font-medium">Giá hiện tại (VND)<input className={inputClass()} inputMode="decimal" onChange={(event) => setPriceDraft(canonicalizeNumberInput(event.target.value))} required value={formatNumberInput(priceDraft)} /></label>
+            <label className="grid gap-1 text-sm font-medium">
+              {activeTab === "stock" ? "Mã cổ phiếu" : "Loại vàng"}
+              <select className={inputClass()} disabled={priceLoading || priceSaving} onChange={(event) => {
+                setPriceName(event.target.value);
+                setPriceDraft("");
+                setPriceError(null);
+                setPriceLoading(event.target.value === GOLD_PRICE_PAIR);
+              }} required value={priceName}>
+                <option value="">Chọn tài sản</option>
+                {activeTab === "gold" && <option value={GOLD_PRICE_PAIR}>Phú Quý và Tư Nhân</option>}
+                {Array.from(new Map(investments.filter((item) => item.type === (activeTab === "stock" ? "STOCK" : "GOLD")).map((item) => [item.name.trim().toLocaleLowerCase("vi"), item.name.trim()])).values()).sort((a, b) => a.localeCompare(b, "vi")).map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm font-medium">
+              {priceName === GOLD_PRICE_PAIR ? "Giá mua vào Phú Quý (VND/chỉ)" : "Giá hiện tại (VND)"}
+              <input className={inputClass()} disabled={priceLoading || priceSaving} inputMode="decimal" onChange={(event) => setPriceDraft(canonicalizeNumberInput(event.target.value))} required value={formatNumberInput(priceDraft)} />
+            </label>
+            {priceLoading && <p className="text-sm text-slate-500" role="status">Đang lấy giá Phú Quý hôm nay…</p>}
+            {priceName === GOLD_PRICE_PAIR && parseStoredNumber(priceDraft) > PRIVATE_GOLD_DISCOUNT && (
+              <p className="text-sm text-slate-700">Giá Tư Nhân: <strong>{currency(parseStoredNumber(priceDraft) - PRIVATE_GOLD_DISCOUNT)}/chỉ</strong></p>
+            )}
             {priceError && <p className="text-sm text-rose-600" role="alert">{priceError}</p>}
-            <div className="flex gap-2"><Button className="flex-1" disabled={priceSaving} onClick={() => setPriceDialog(false)} variant="secondary">Hủy</Button><Button className="flex-1" disabled={priceSaving} type="submit">{priceSaving ? "Đang lưu..." : "Lưu giá"}</Button></div>
+            <div className="flex gap-2"><Button className="flex-1" disabled={priceSaving} onClick={() => setPriceDialog(false)} variant="secondary">Hủy</Button><Button className="flex-1" disabled={priceLoading || priceSaving} type="submit">{priceSaving ? "Đang lưu..." : "Lưu giá"}</Button></div>
           </form>
         </div>
       </div>}

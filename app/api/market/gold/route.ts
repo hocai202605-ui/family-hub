@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiAccess } from "@/lib/auth";
+import { vietnamToday } from "@/lib/vietnam-date";
 
 export const dynamic = "force-dynamic";
 
@@ -141,6 +142,30 @@ async function fetchSjcXml(): Promise<GoldQuote | null> {
 export async function GET(request: NextRequest) {
   const auth = await requireApiAccess(request, "investments");
   if ("response" in auth) return auth.response;
+
+  if (request.nextUrl.searchParams.get("brand") === "phu-quy") {
+    try {
+      const response = await fetch("https://giavang.phuquygroup.vn/XemLai", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) throw new Error("Quote unavailable");
+
+      const html = await response.text();
+      const date = html.match(/Giá vàng ngày\s+(\d{2})\/(\d{2})\/(\d{4})/i);
+      if (!date || `${date[3]}-${date[2]}-${date[1]}` !== vietnamToday()) {
+        throw new Error("Quote is not from today");
+      }
+
+      const row = html.match(/<td\b[^>]*>\s*Nhẫn tròn Phú Quý 999\.9\s*<\/td>\s*<td\b[^>]*>\s*(\d{1,3}(?:,\d{3})+)\s*<\/td>/i);
+      const buyPerChi = asPositiveNumber(row?.[1]);
+      if (!buyPerChi) throw new Error("Missing Phu Quy ring quote");
+
+      return NextResponse.json({ buyPerChi });
+    } catch {
+      return jsonError("Không lấy được giá Phú Quý hôm nay. Bạn có thể nhập giá thủ công.", 502);
+    }
+  }
 
   try {
     const quote =

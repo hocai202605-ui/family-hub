@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PRIVATE_GOLD_DISCOUNT } from "@/lib/gold-pricing";
 
 export const investmentFields = z.object({
   name: z.string().trim().min(1),
@@ -38,11 +39,14 @@ export const investmentSchema = investmentFields.superRefine((data, ctx) => {
   });
 });
 
-export const marketPriceUpdateSchema = z.object({
+export const marketPriceUpdateSchema = z.union([z.object({
   type: z.enum(["GOLD", "STOCK"]),
   name: z.string().trim().min(1),
   currentPrice: z.number().finite().positive(),
-});
+}), z.object({
+  type: z.literal("GOLD"),
+  phuQuyPrice: z.int().gt(PRIVATE_GOLD_DISCOUNT),
+})]);
 
 export function dateFromInput(date: string) {
   return new Date(`${date}T00:00:00.000Z`);

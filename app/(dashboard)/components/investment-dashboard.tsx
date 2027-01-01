@@ -8,7 +8,8 @@ import { formatDisplayDate, parseDisplayDate } from "@/lib/display-date";
 import { DateField } from "./date-field";
 import { Icon, IconName } from "./icons";
 import { assetInvestmentCost, assetInvestmentPnl, assetPresentValue } from "@/lib/investment-value";
-import { MonthlyAssetHistory } from "./monthly-asset-history";
+import { buildInvestmentMonthlyHistory, overviewAssetValue, overviewInvestmentCost, savingMaturityDate } from "@/lib/investment-monthly-history";
+import { compactAssetValue, InvestmentOverviewKpis, MonthlyAssetHistory } from "./monthly-asset-history";
 
 type AssetType =
   | "GOLD"
@@ -287,16 +288,8 @@ function dateLabel(date: string) {
 
 function savingMaturityLabel(depositDate: string, term?: string | null) {
   const date = parseDisplayDate(depositDate);
-  const months = Number(term);
-  if (!date || !Number.isSafeInteger(months) || months < 1) return "—";
-
-  const [year, month, day] = date.split("-").map(Number);
-  const maturity = new Date(Date.UTC(year, month + months, 0));
-  if (!Number.isFinite(maturity.getTime()) || maturity.getUTCFullYear() > 9999) return "—";
-
-  // If the target month is shorter, use its last day.
-  maturity.setUTCDate(Math.min(day, maturity.getUTCDate()));
-  return dateLabel(maturity.toISOString().slice(0, 10));
+  const maturity = date ? savingMaturityDate(date, term) : null;
+  return maturity ? dateLabel(maturity) : "—";
 }
 
 function Card({ children, className }: { children: ReactNode; className?: string }) {
@@ -571,7 +564,7 @@ function InvestmentDonut({
 
 type AllocationItem = { key: string; label: string; color: string; tab: Exclude<TabKey, "overview">; value: number };
 
-function OverviewAllocation({ investments, totalAssets, onNavigate }: { investments: Investment[]; totalAssets: number; onNavigate: (tab: Exclude<TabKey, "overview">) => void }) {
+function OverviewAllocation({ investments, today, totalAssets, onNavigate }: { investments: Investment[]; today: string; totalAssets: number; onNavigate: (tab: Exclude<TabKey, "overview">) => void }) {
   const [active, setActive] = useState<string | null>(null);
   const pointerType = useRef("");
   const navigationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -590,7 +583,7 @@ function OverviewAllocation({ investments, totalAssets, onNavigate }: { investme
   ];
   const items: AllocationItem[] = definitions.flatMap(({ types, ...definition }) => {
     const matching = investments.filter((item) => types.includes(item.type));
-    return matching.length ? [{ ...definition, value: matching.reduce((sum, item) => sum + assetPresentValue(item), 0) }] : [];
+    return matching.length ? [{ ...definition, value: matching.reduce((sum, item) => sum + overviewAssetValue(item, today), 0) }] : [];
   });
   const positiveTotal = items.reduce((sum, item) => sum + Math.max(0, item.value), 0);
   const percent = (item: AllocationItem) => positiveTotal ? Math.max(0, item.value) / positiveTotal * 100 : 0;
@@ -609,9 +602,9 @@ function OverviewAllocation({ investments, totalAssets, onNavigate }: { investme
     pointerType.current = "";
   }
 
-  return <>
-    <div className="mb-3 md:hidden">
-      <div className="relative mx-auto h-36 w-36">
+  return <div className="grid grid-cols-1 items-center gap-3 min-[360px]:max-md:grid-cols-[6.5rem_minmax(0,1fr)]">
+    <div className="min-w-0 self-start">
+      <div className="relative mx-auto h-28 w-28 min-[360px]:max-md:h-[6.5rem] min-[360px]:max-md:w-[6.5rem] md:h-36 md:w-36" title={currency(totalAssets)}>
         <svg className="h-full w-full -rotate-90" viewBox="0 0 180 180" aria-label="Phân bổ tài sản theo loại">
           <circle cx="90" cy="90" fill="none" r="64" stroke="#f1f5f9" strokeWidth="22" />
           {items.filter((item) => item.value > 0).map((item) => {
@@ -621,19 +614,19 @@ function OverviewAllocation({ investments, totalAssets, onNavigate }: { investme
             return <circle aria-label={`${item.label}: ${currency(item.value)}, ${percent(item).toFixed(1)}%`} className="cursor-pointer focus:outline-none" cx="90" cy="90" fill="none" key={item.key} onBlur={() => setActive(null)} onClick={() => openSlice(item)} onFocus={() => setActive(item.key)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSlice(item); } }} onPointerEnter={(event) => { if (event.pointerType === "mouse") setActive(item.key); }} onPointerLeave={(event) => { if (event.pointerType === "mouse") setActive(null); }} onPointerDown={(event) => { pointerType.current = event.pointerType; }} r="64" role="button" stroke={item.color} strokeDasharray={`${length} ${circumference}`} strokeDashoffset={-start} strokeWidth="22" tabIndex={0} />;
           })}
         </svg>
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center"><span className="text-[10px] font-medium text-slate-500">Tài sản ròng</span><strong className="max-w-full break-words text-xs text-slate-950">{currency(totalAssets)}</strong></div>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center"><span className="text-[10px] font-medium text-slate-500">Tài sản ròng</span><strong className="text-xs tabular-nums text-slate-950 md:text-sm" aria-label={currency(totalAssets)}>{compactAssetValue(totalAssets)} ₫</strong></div>
       </div>
       {selected && <p className="mt-2 rounded-md bg-slate-800 px-2 py-1 text-center text-xs font-medium text-white" role="status">{selected.label}: {currency(selected.value)} · {percent(selected).toFixed(1)}%</p>}
     </div>
-    <div className="space-y-3">
+    <div className="min-w-0 space-y-2.5">
       {items.map((item) => <button className="block w-full text-left" key={item.key} onClick={() => onNavigate(item.tab)} type="button">
-        <div className="flex justify-between gap-2 text-sm"><span className="flex min-w-0 items-center gap-2 font-medium"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />{item.label}</span><span className="shrink-0">{currency(item.value)} · {percent(item).toFixed(1)}%</span></div>
+        <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5 text-xs"><span className="flex min-w-0 items-center gap-1.5 font-semibold text-slate-800"><span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />{item.label}</span><span className="whitespace-nowrap tabular-nums text-slate-600" title={currency(item.value)}>{compactAssetValue(item.value)} ₫ · {percent(item).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%</span></div>
         <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: `${percent(item)}%`, backgroundColor: item.color }} /></div>
       </button>)}
       {!items.length && <p className="text-sm text-slate-500">Chưa có tài sản.</p>}
       {items.some((item) => item.value < 0) && <p className="text-xs text-slate-500">Tỷ trọng tính trên các nhóm có giá trị dương; tài sản ròng bao gồm các khoản âm.</p>}
     </div>
-  </>;
+  </div>;
 }
 
 // ─── Gold Monthly Chart Component ───────────────────────────────────────────
@@ -980,15 +973,9 @@ export function InvestmentDashboard() {
 
   // ─── Derived data ─────────────────────────────────────────────────────────
 
-  const totalAssets = useMemo(() => investments.reduce((sum, item) => {
-    return sum + assetPresentValue(item);
-  }, 0), [investments]);
-
-  const totalCost = useMemo(() => investments.reduce((sum, item) => sum + assetCostValue(item), 0), [investments]);
-  
-  const totalPnL = useMemo(() => investments.reduce((sum, item) => sum + computePnl(item), 0), [investments]);
-
-  const pnlPercent = totalCost > 0 ? (totalPnL / totalCost) * 100 : 0;
+  const today = vietnamToday();
+  const overviewInvestments = useMemo(() => investments.filter((item) => item.date <= today), [investments, today]);
+  const overviewHistory = useMemo(() => buildInvestmentMonthlyHistory(overviewInvestments, today), [overviewInvestments, today]);
 
   /** Count items per tab for the badge */
   const tabCounts = useMemo(() => {
@@ -1031,9 +1018,11 @@ export function InvestmentDashboard() {
   }, [tabInvestments]);
 
   const overviewGroups = useMemo(() => TAB_KEYS.filter((key): key is Exclude<TabKey, "overview"> => key !== "overview").map((key) => {
-    const items = investments.filter((item) => TAB_ASSET_MAP[key].includes(item.type));
-    return { key, count: items.length, cost: items.reduce((sum, item) => sum + assetCostValue(item), 0), value: items.reduce((sum, item) => sum + assetPresentValue(item), 0), pnl: items.reduce((sum, item) => sum + computePnl(item), 0) };
-  }).filter((group) => group.count > 0), [investments]);
+    const items = overviewInvestments.filter((item) => TAB_ASSET_MAP[key].includes(item.type));
+    const cost = items.reduce((sum, item) => sum + overviewInvestmentCost(item), 0);
+    const value = items.reduce((sum, item) => sum + overviewAssetValue(item, today), 0);
+    return { key, count: items.length, cost, value, pnl: value - cost };
+  }).filter((group) => group.count > 0), [overviewInvestments, today]);
 
   const marketPriceNames = useMemo(() => {
     if (activeTab !== "stock" && activeTab !== "gold") return [];
@@ -2209,37 +2198,31 @@ export function InvestmentDashboard() {
 
 
   function renderOverview() {
-    const today = vietnamToday();
-    const assetTotalToday = isLoading || error ? null : investments.reduce((sum, item) =>
-      item.date <= today ? sum + assetPresentValue(item) : sum, 0);
+    if (isLoading) return <Card className="p-4"><p className="text-sm text-slate-500" role="status">Đang tải danh mục tài sản…</p></Card>;
+    if (error) return <Card className="p-4"><p className="text-sm text-rose-700" role="alert">{error}</p></Card>;
+
+    const current = overviewHistory[overviewHistory.length - 1];
+    const previous = overviewHistory[overviewHistory.length - 2];
+    const firstMonth = overviewInvestments.reduce((earliest, item) => {
+      const month = item.date.slice(0, 7);
+      return month < earliest ? month : earliest;
+    }, current.month);
+    function navigateToAsset(tab: Exclude<TabKey, "overview">) {
+      setActiveTab(tab);
+      setQuery("");
+      setSelectedIds([]);
+    }
+
     return (
       <>
-        <Card className="p-3 sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-            <div><p className="text-xs text-slate-500">Tổng tài sản hiện tại</p><p className="text-xl font-bold text-slate-950">{currency(totalAssets)}</p></div>
-            <div className="hidden md:block"><p className="text-xs text-slate-500">Tổng vốn đầu tư</p><p className="font-semibold">{currency(totalCost)}</p></div>
-            <div className={cn("rounded-md px-2 py-1 text-sm font-semibold", totalPnL >= 0 ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700")}>Lãi/Lỗ: {totalPnL >= 0 ? "+" : ""}{currency(totalPnL)} ({pnlPercent.toFixed(2)}%)</div>
-          </div>
-          <p className="mt-1 text-xs text-slate-500 md:hidden">Vốn đầu tư: {currency(totalCost)}</p>
-        </Card>
-        {/* Bar chart (60%) + Donut chart (40%) */}
-        <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
-          {/* Monthly bar chart */}
-          <Card className="p-5">
-            <div className="mb-5">
-              <h2 className="text-xl font-bold text-slate-950">Tổng tài sản theo tháng</h2>
-              <p className="mt-1 text-sm text-slate-500">So sánh tài sản hôm nay với mốc chốt ngày 1 tháng trước, theo giờ Việt Nam.</p>
-            </div>
-            <MonthlyAssetHistory today={today} currentTotal={assetTotalToday} />
+        <InvestmentOverviewKpis current={current} previous={previous} />
+        <div className="grid items-stretch gap-3 md:grid-cols-[minmax(0,13fr)_minmax(0,7fr)]">
+          <Card className="min-w-0 p-3 sm:p-4">
+            <MonthlyAssetHistory firstMonth={firstMonth} history={overviewHistory} />
           </Card>
-
-          {/* Donut chart */}
-          <Card className="p-5">
-            <div className="mb-5">
-              <h2 className="text-xl font-bold text-slate-950">Phân bổ tài sản</h2>
-              <p className="mt-1 text-sm text-slate-500">Tỷ trọng theo loại hình đầu tư.</p>
-            </div>
-            <OverviewAllocation investments={investments} totalAssets={totalAssets} onNavigate={(tab) => { setActiveTab(tab); setQuery(""); }} />
+          <Card className="min-w-0 p-3 sm:p-4">
+            <h2 className="mb-3 text-base font-bold text-slate-950 lg:text-lg">Phân bổ tài sản</h2>
+            <OverviewAllocation investments={overviewInvestments} today={today} totalAssets={current.assets} onNavigate={navigateToAsset} />
           </Card>
         </div>
         <Card className="p-4">
@@ -2441,6 +2424,7 @@ export function InvestmentDashboard() {
             const isActive = activeTab === tabKey;
             return (
               <button
+                aria-pressed={isActive}
                 key={tabKey}
                 type="button"
                 className={cn(

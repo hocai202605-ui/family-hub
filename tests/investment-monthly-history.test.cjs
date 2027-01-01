@@ -17,6 +17,7 @@ function load(name, dependencies = {}) {
 
 const { buildInvestmentMonthlyHistory, savingMaturityDate } = load("investment-monthly-history", {
   "./investment-value": load("investment-value"),
+  "./month-end-prices": load("month-end-prices", { "./gold-pricing": load("gold-pricing") }),
 });
 const investment = (id, type, date, purchasePrice, fields = {}) => ({
   id, type, name: type, date, quantity: 1, purchasePrice, currentPrice: purchasePrice, ...fields,
@@ -29,13 +30,41 @@ test("monthly history carries positions forward, observes dated prices and exclu
     investment(5, "STOCK", "2027-01-17", 500, { name: "MBB" }),
     investment(1, "STOCK", "2026-11-01", 110, { name: " mbb ", currentPrice: 130 }),
     investment(3, "DEBT", "2026-12-01", 20),
-  ], "2027-01-16");
+  ], "2027-01-16", {
+    "HOSE:MBB": {
+      "2026-11": { date: "2026-11-30", price: 90 },
+      "2026-12": { date: "2026-12-31", price: 95 },
+    },
+  });
   assert.equal(history.length, 12);
   assert.deepEqual(Array.from(history.slice(-3), ({ month, capital, assets }) => [month, capital, assets]), [
-    ["2026-11", 210, 200],
-    ["2026-12", 260, 230],
+    ["2026-11", 210, 180],
+    ["2026-12", 260, 220],
     ["2027-01", 260, 290],
   ]);
+});
+
+test("month-end ring quotes and private gold discount apply even without new purchases", () => {
+  const archive = require("../data/month-end-prices.json");
+  const rows = [
+    investment(1, "GOLD", "2026-01-01", 15_900_000, { name: " tư nhân ", currentPrice: 11_950_000 }),
+    investment(2, "GOLD", "2026-01-15", 14_250_000, { name: "Phú Quý", currentPrice: 12_950_000 }),
+  ];
+  const history = buildInvestmentMonthlyHistory(rows, "2027-01-01", archive);
+  assert.equal(history[1].assets, 35_760_000);
+  assert.equal(history.at(-2).assets, 24_820_000);
+  assert.equal(history.at(-1).assets, 24_900_000);
+});
+
+test("a missing close suppresses the total, never using a purchase, stale or future price", () => {
+  const rows = [investment(1, "STOCK", "2026-11-01", 100, { name: "MBB", currentPrice: 120 })];
+  const history = buildInvestmentMonthlyHistory(rows, "2027-01-01", {
+    "HOSE:MBB": { "2026-11": { date: "2026-11-30", price: 90 }, "2026-12": { date: "2027-01-01", price: 110 } },
+  });
+  assert.equal(history.at(-2).assets, null);
+  assert.equal(history.at(-2).capital, 100);
+  assert.equal(history.at(-2).missing[0], "MBB");
+  assert.equal(history.at(-1).assets, 120);
 });
 
 test("projected interest stays out of net assets even after maturity", () => {

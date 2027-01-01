@@ -10,6 +10,7 @@ import { Icon, IconName } from "./icons";
 import { assetInvestmentCost, assetInvestmentPnl, assetPresentValue, projectedInterest, savingCashFlow } from "@/lib/investment-value";
 import { buildInvestmentMonthlyHistory, overviewInvestmentCost, savingMaturityDate } from "@/lib/investment-monthly-history";
 import { compactAssetValue, InvestmentOverviewKpis, MonthlyAssetHistory } from "./monthly-asset-history";
+import type { MonthEndPrices } from "@/lib/month-end-prices";
 import { SavingsPanel } from "./savings-panel";
 
 type AssetType =
@@ -955,7 +956,29 @@ export function InvestmentDashboard() {
 
   const today = vietnamToday();
   const overviewInvestments = useMemo(() => investments.filter((item) => item.date <= today), [investments, today]);
-  const overviewHistory = useMemo(() => buildInvestmentMonthlyHistory(overviewInvestments, today), [overviewInvestments, today]);
+  const [prices, setPrices] = useState<MonthEndPrices>({});
+  const [loadingPrices, setLoadingPrices] = useState(true);
+  const [priceAttempt, setPriceAttempt] = useState(0);
+  useEffect(() => {
+    if (activeTab !== "overview" || !investments.length) return;
+    const controller = new AbortController();
+    async function loadPrices() {
+      setLoadingPrices(true);
+      try {
+        const response = await fetch("/api/investments/month-end-prices", { signal: controller.signal });
+        if (!response.ok) throw new Error("Không tải được giá cuối tháng.");
+        const data = await response.json();
+        if (!controller.signal.aborted) setPrices(data.prices);
+      } catch {
+        // Preserve any available quotes. Missing months have a retry action in the chart.
+      } finally {
+        if (!controller.signal.aborted) setLoadingPrices(false);
+      }
+    }
+    void loadPrices();
+    return () => controller.abort();
+  }, [activeTab, investments, today, priceAttempt]);
+  const overviewHistory = useMemo(() => buildInvestmentMonthlyHistory(overviewInvestments, today, prices), [overviewInvestments, today, prices]);
 
   /** Count items per tab for the badge */
   const tabCounts = useMemo(() => {
@@ -2163,10 +2186,6 @@ export function InvestmentDashboard() {
 
     const current = overviewHistory[overviewHistory.length - 1];
     const previous = overviewHistory[overviewHistory.length - 2];
-    const firstMonth = overviewInvestments.reduce((earliest, item) => {
-      const month = item.date.slice(0, 7);
-      return month < earliest ? month : earliest;
-    }, current.month);
     function navigateToAsset(tab: Exclude<TabKey, "overview">) {
       setActiveTab(tab);
       setQuery("");
@@ -2178,11 +2197,11 @@ export function InvestmentDashboard() {
         <InvestmentOverviewKpis current={current} previous={previous} />
         <div className="grid items-stretch gap-3 md:grid-cols-[minmax(0,13fr)_minmax(0,7fr)]">
           <Card className="min-w-0 p-3 sm:p-4">
-            <MonthlyAssetHistory firstMonth={firstMonth} history={overviewHistory} />
+            <MonthlyAssetHistory firstMonth="2025-01" history={overviewHistory} loading={loadingPrices && investments.length > 0} onRetry={() => setPriceAttempt((attempt) => attempt + 1)} />
           </Card>
           <Card className="min-w-0 p-3 sm:p-4">
             <h2 className="mb-3 text-base font-bold text-slate-950 lg:text-lg">Phân bổ tài sản</h2>
-            <OverviewAllocation investments={overviewInvestments} totalAssets={current.assets} onNavigate={navigateToAsset} />
+            <OverviewAllocation investments={overviewInvestments} totalAssets={current.assets!} onNavigate={navigateToAsset} />
           </Card>
         </div>
         <Card className="p-4">

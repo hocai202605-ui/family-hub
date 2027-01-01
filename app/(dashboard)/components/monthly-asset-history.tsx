@@ -35,7 +35,8 @@ function changeColor(value: number) {
 }
 
 export function InvestmentOverviewKpis({ current, previous }: { current: InvestmentMonth; previous: InvestmentMonth }) {
-  const change = current.assets - previous.assets;
+  if (current.assets === null) return null;
+  const change = previous.assets === null ? null : current.assets - previous.assets;
   const profit = current.assets - current.capital;
   const amountClass = "mt-1 break-words text-lg font-bold tabular-nums leading-tight sm:text-2xl";
   const badgeClass = "mt-2 inline-block max-w-full break-words rounded-md px-2 py-1 text-[11px] font-semibold leading-snug";
@@ -47,8 +48,10 @@ export function InvestmentOverviewKpis({ current, previous }: { current: Investm
       <section className={cardClass}>
         <h2 className="text-xs font-semibold text-slate-600"><span className="md:hidden">Tài sản hiện tại</span><span className="hidden md:inline">Tổng tài sản hiện tại</span></h2>
         <p className={amountClass + " text-teal-800"}>{moneyFormat.format(current.assets)}</p>
-        <div className={badgeClass + " " + changeColor(change)}>{changeText(change, previous.assets)}</div>
-        <p className="mt-1 text-[11px] text-slate-500">So với tháng trước</p>
+        {change !== null && previous.assets !== null && <>
+          <div className={badgeClass + " " + changeColor(change)}>{changeText(change, previous.assets)}</div>
+          <p className="mt-1 text-[11px] text-slate-500">So với tháng trước</p>
+        </>}
       </section>
       <section className={cardClass}>
         <h2 className="text-xs font-semibold text-slate-600">Vốn đầu tư gốc</h2>
@@ -84,7 +87,7 @@ function smoothLine(points: { x: number; y: number }[]) {
   }).join(" ");
 }
 
-export function MonthlyAssetHistory({ history, firstMonth }: { history: InvestmentMonth[]; firstMonth: string }) {
+export function MonthlyAssetHistory({ history, firstMonth, loading, onRetry }: { history: InvestmentMonth[]; firstMonth: string; loading: boolean; onRetry: () => void }) {
   const [range, setRange] = useState<number | null>(12);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [availableWidth, setAvailableWidth] = useState(320);
@@ -117,21 +120,29 @@ export function MonthlyAssetHistory({ history, firstMonth }: { history: Investme
   const left = isCompact ? 43 : 51;
   const right = width - 25;
   // Include zero for context, including months with negative net assets.
-  const min = Math.min(0, ...months.map((point) => Math.min(point.assets, point.capital)));
-  const max = Math.max(0, ...months.map((point) => Math.max(point.assets, point.capital)));
+  const min = Math.min(0, ...months.map((point) => Math.min(point.assets ?? point.capital, point.capital)));
+  const max = Math.max(0, ...months.map((point) => Math.max(point.assets ?? point.capital, point.capital)));
   const span = max - min;
   const y = (value: number) => span ? bottom - (value - min) / span * (bottom - top) : (top + bottom) / 2;
   const step = months.length > 1 ? (right - left) / (months.length - 1) : right - left;
   const points = months.map((point, index) => ({
     ...point,
     x: months.length > 1 ? left + index * step : (left + right) / 2,
-    assetY: y(point.assets),
+    assetY: point.assets === null ? null : y(point.assets),
     capitalY: y(point.capital),
   }));
-  const assetLine = smoothLine(points.map((point) => ({ x: point.x, y: point.assetY })));
+  const segments: { x: number; y: number }[][] = [];
+  let segment: { x: number; y: number }[] = [];
+  for (const point of points) {
+    if (point.assetY === null) {
+      segment = [];
+      continue;
+    }
+    if (!segment.length) segments.push(segment);
+    segment.push({ x: point.x, y: point.assetY });
+  }
   const capitalLine = smoothLine(points.map((point) => ({ x: point.x, y: point.capitalY })));
-  const first = points[0];
-  const last = points[points.length - 1];
+  const missing = Array.from(new Set(months.flatMap((point) => point.missing)));
   const selected = points.find((point) => point.month === selectedMonth);
   const scrollLeft = scroller.current?.scrollLeft ?? 0;
   const tooltipWidth = Math.min(208, availableWidth - 12);
@@ -171,27 +182,35 @@ export function MonthlyAssetHistory({ history, firstMonth }: { history: Investme
                 <text className="fill-slate-500 text-[10px]" textAnchor="end" x={left - 7} y={y(value) + 3}>{compactAssetValue(value)}</text>
               </g>
             ))}
-            {first && last && points.length > 1 && <path d={assetLine + ` L ${last.x} ${y(0)} L ${first.x} ${y(0)} Z`} fill={`url(#${gradientId})`} />}
-            <path d={assetLine} fill="none" stroke={assetsColor} strokeWidth="2.5" />
+            {segments.map((part) => {
+              const line = smoothLine(part);
+              const baseline = ["L", part[part.length - 1].x, y(0), "L", part[0].x, y(0), "Z"].join(" ");
+              return <g key={part[0].x}>
+                <path d={line + " " + baseline} fill={"url(#" + gradientId + ")"} />
+                <path d={line} fill="none" stroke={assetsColor} strokeWidth="2.5" />
+              </g>;
+            })}
             <path d={capitalLine} fill="none" stroke={capitalColor} strokeDasharray="5 3" strokeWidth="2.2" />
             {points.map((point, index) => {
               const active = selectedMonth === point.month;
               const endpoint = index === 0 || index === points.length - 1;
               const showValues = endpoint || (!isMobile && (step >= 57 || (index % 2 === 0 && index < points.length - 2)));
               const showMonth = endpoint || step >= 43 || (index % 2 === 0 && index < points.length - 2);
-              const close = Math.abs(point.assetY - point.capitalY) < 26;
-              const assetAbove = point.assetY <= point.capitalY;
-              const fullLabel = `Tháng ${monthLabel(point.month)}. Giá trị tài sản ${moneyFormat.format(point.assets)}. Vốn đầu tư gốc ${moneyFormat.format(point.capital)}. Lợi nhuận ${changeText(point.assets - point.capital, point.capital)}`;
+              const close = point.assetY !== null && Math.abs(point.assetY - point.capitalY) < 26;
+              const assetAbove = point.assetY !== null && point.assetY <= point.capitalY;
+              const fullLabel = point.assets === null
+                ? `Tháng ${monthLabel(point.month)}. Vốn đầu tư gốc ${moneyFormat.format(point.capital)}. Thiếu giá ${point.missing.join(", ")}`
+                : `Tháng ${monthLabel(point.month)}. Giá trị tài sản ${moneyFormat.format(point.assets)}. Vốn đầu tư gốc ${moneyFormat.format(point.capital)}. Lợi nhuận ${changeText(point.assets - point.capital, point.capital)}`;
               const hitStart = index ? point.x - step / 2 : 0;
               const hitEnd = index < points.length - 1 ? point.x + step / 2 : width;
               return (
                 <g key={point.month}>
                   {active && <line stroke="#94a3b8" strokeDasharray="4 3" x1={point.x} x2={point.x} y1={top - 12} y2={bottom} />}
-                  <circle cx={point.x} cy={point.assetY} fill={assetsColor} r={active ? 5 : 3.5} stroke="white" strokeWidth="1.25" />
+                  {point.assetY !== null && <circle cx={point.x} cy={point.assetY} fill={assetsColor} r={active ? 5 : 3.5} stroke="white" strokeWidth="1.25" />}
                   <circle cx={point.x} cy={point.capitalY} fill={point.assetY === point.capitalY ? "white" : capitalColor} r={point.assetY === point.capitalY ? 2 : active ? 5 : 3.5} stroke={point.assetY === point.capitalY ? capitalColor : "white"} strokeWidth="1.25" />
                   {showValues && (
                     <g className="text-[10px] font-semibold [paint-order:stroke] stroke-white [stroke-width:3px]" textAnchor="middle">
-                      <text fill={assetsColor} x={point.x} y={point.assetY + (close && !assetAbove ? 15 : -9)}>{compactAssetValue(point.assets)}</text>
+                      {point.assetY !== null && point.assets !== null && <text fill={assetsColor} x={point.x} y={point.assetY + (close && !assetAbove ? 15 : -9)}>{compactAssetValue(point.assets)}</text>}
                       <text fill={capitalColor} x={point.x} y={point.capitalY + (close && assetAbove ? 15 : -9)}>{compactAssetValue(point.capital)}</text>
                     </g>
                   )}
@@ -209,11 +228,12 @@ export function MonthlyAssetHistory({ history, firstMonth }: { history: Investme
           </svg>
         </div>
         {selected && (
-          <div className="pointer-events-none absolute z-10 rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] leading-snug text-slate-700 shadow-lg" role="tooltip" style={{ left: tooltipX, top: Math.min(selected.assetY, selected.capitalY) < 120 ? Math.min(selected.assetY, selected.capitalY) + 12 : Math.min(selected.assetY, selected.capitalY) - 100, width: tooltipWidth }}>
+          <div className="pointer-events-none absolute z-10 rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] leading-snug text-slate-700 shadow-lg" role="tooltip" style={{ left: tooltipX, top: Math.min(selected.assetY ?? selected.capitalY, selected.capitalY) < 120 ? Math.min(selected.assetY ?? selected.capitalY, selected.capitalY) + 12 : Math.min(selected.assetY ?? selected.capitalY, selected.capitalY) - 100, width: tooltipWidth }}>
             <p className="mb-1 font-bold text-slate-950">Tháng {monthLabel(selected.month)}</p>
-            <p><span style={{ color: assetsColor }}>●</span> Giá trị tài sản <strong>{moneyFormat.format(selected.assets)}</strong></p>
+            <p><span style={{ color: assetsColor }}>●</span> Giá trị tài sản <strong>{selected.assets === null ? "—" : moneyFormat.format(selected.assets)}</strong></p>
             <p><span style={{ color: capitalColor }}>●</span> Vốn đầu tư gốc <strong>{moneyFormat.format(selected.capital)}</strong></p>
-            <p className={"mt-1 rounded px-1 py-0.5 font-semibold " + changeColor(selected.assets - selected.capital)}>Lợi nhuận {changeText(selected.assets - selected.capital, selected.capital)}</p>
+            {selected.assets === null ? <p className="mt-1 text-amber-800">{loading ? "Đang tải giá…" : "Thiếu giá " + selected.missing.join(", ")}</p> :
+            <p className={"mt-1 rounded px-1 py-0.5 font-semibold " + changeColor(selected.assets - selected.capital)}>Lợi nhuận {changeText(selected.assets - selected.capital, selected.capital)}</p>}
           </div>
         )}
       </div>
@@ -221,7 +241,10 @@ export function MonthlyAssetHistory({ history, firstMonth }: { history: Investme
         <span className="flex items-center gap-1"><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: assetsColor }} />Giá trị tài sản hiện tại</span>
         <span className="flex items-center gap-1"><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: capitalColor }} />Vốn đầu tư gốc</span>
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-slate-500">Các tháng trước dùng giá giao dịch gần nhất có trong danh mục để ước tính. Tháng hiện tại dùng giá đang lưu đến hôm nay.</p>
+      {missing.length > 0 && <p role="status" className="mt-3 text-xs text-amber-800">
+        {loading ? "Đang tải giá cuối tháng…" : <>Một số tháng thiếu giá {missing.join(", ")}. <button type="button" className="font-semibold underline" onClick={onRetry}>Thử lại</button></>}
+      </p>}
+      <p className="mt-3 text-xs leading-relaxed text-slate-500">Giá cuối tháng theo Phú Quý, CafeF và Fmarket. Vàng Tư Nhân quy đổi theo giá mua vào Phú Quý trừ 1 triệu đ/chỉ. Tháng này dùng giá đang lưu.</p>
       <style>{`@keyframes asset-chart-in { from { opacity: .45 } to { opacity: 1 } }`}</style>
     </>
   );

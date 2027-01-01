@@ -1,14 +1,14 @@
 import { assetInvestmentCost, assetPresentValue, type ValuedInvestment } from "./investment-value";
+import { marketKey, closingPrice, type MonthEndPrices } from "./month-end-prices";
 
 type DatedInvestment = ValuedInvestment & { id: number; name: string; date: string };
 
 export type InvestmentMonth = {
   month: string;
-  assets: number;
+  assets: number | null;
+  missing: string[];
   capital: number;
 };
-
-const tradedTypes = new Set(["GOLD", "STOCK", "FUND_DCDS", "FUND_ETF_VN30", "CRYPTO"]);
 
 export function overviewInvestmentCost(item: ValuedInvestment) {
   return item.type === "LOAN" ? item.purchasePrice * item.quantity : assetInvestmentCost(item);
@@ -31,12 +31,7 @@ function monthIndex(date: string) {
   return year * 12 + month - 1;
 }
 
-function quoteKey(item: DatedInvestment) {
-  const name = item.name.trim().toLocaleLowerCase("vi");
-  return `${item.type}:${name}`;
-}
-
-export function buildInvestmentMonthlyHistory(investments: DatedInvestment[], today: string): InvestmentMonth[] {
+export function buildInvestmentMonthlyHistory(investments: DatedInvestment[], today: string, prices: MonthEndPrices = {}): InvestmentMonth[] {
   const dated = investments
     .filter((item) => item.date <= today)
     .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
@@ -44,7 +39,6 @@ export function buildInvestmentMonthlyHistory(investments: DatedInvestment[], to
   // Include prior empty months so the fixed ranges always contain calendar months.
   const firstMonth = Math.min(currentMonth - 11, monthIndex(dated[0]?.date ?? today));
   const points: InvestmentMonth[] = [];
-  const quotes = new Map<string, number>();
   const quantities = new Map<string, number>();
   let index = 0;
   let capital = 0;
@@ -58,9 +52,8 @@ export function buildInvestmentMonthlyHistory(investments: DatedInvestment[], to
     while (index < dated.length && dated[index].date <= cutoff) {
       const item = dated[index++];
       capital += overviewInvestmentCost(item);
-      if (tradedTypes.has(item.type)) {
-        const key = quoteKey(item);
-        if (item.purchasePrice > 0) quotes.set(key, item.purchasePrice);
+      const key = marketKey(item);
+      if (key) {
         quantities.set(key, (quantities.get(key) ?? 0) + item.quantity);
         currentTradedAssets += assetPresentValue(item);
       } else {
@@ -68,16 +61,26 @@ export function buildInvestmentMonthlyHistory(investments: DatedInvestment[], to
       }
     }
 
-    // A dated purchase is the only historical price observation in the transaction dataset.
+    const missing = new Set<string>();
     let tradedAssets = currentTradedAssets;
     if (!isCurrent) {
       tradedAssets = 0;
       for (const [key, quantity] of quantities) {
-        tradedAssets += quantity * (quotes.get(key) ?? 0);
+        const price = closingPrice(prices, key, cutoff.slice(0, 7));
+        if (price === null) {
+          missing.add(key === "PRIVATE" || key === "PQ" ? "Phú Quý" : key.replace("HOSE:", ""));
+        } else {
+          tradedAssets += quantity * price;
+        }
       }
     }
 
-    points.push({ month: cutoff.slice(0, 7), assets: Math.round(fixedAssets + tradedAssets), capital: Math.round(capital) });
+    points.push({
+      month: cutoff.slice(0, 7),
+      assets: missing.size ? null : Math.round(fixedAssets + tradedAssets),
+      capital: Math.round(capital),
+      missing: Array.from(missing),
+    });
   }
 
   return points;

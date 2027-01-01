@@ -110,12 +110,24 @@ export function MonthlyAssetHistory({ history, firstMonth, loading, onRetry }: {
     };
   }, []);
 
-  const months = range === null ? history.filter((point) => point.month >= firstMonth) : history.slice(-range);
+  const quarterly = range === null;
+  const period = quarterly ? "quý" : "tháng";
+  const months = quarterly
+    ? history.filter(({ month }, index) => month >= firstMonth &&
+        (Number(month.slice(5)) % 3 === 0 || index === history.length - 1))
+    : history.slice(-range);
+
+  function periodLabel(month: string, short = false) {
+    if (!quarterly) return (short ? "" : "Tháng ") + monthLabel(month);
+    const quarter = Math.ceil(Number(month.slice(5)) / 3);
+    return (short ? "Q" : "Quý ") + quarter + "/" + month.slice(0, 4);
+  }
+
   const height = 260;
   const top = 36;
   const bottom = height - 36;
   const isCompact = availableWidth < 480;
-  const monthSpacing = isMobile ? 64 : range === 12 ? 29 : 43;
+  const monthSpacing = isMobile ? 64 : quarterly ? 49 : 29;
   const width = Math.max(availableWidth, range === 6 ? 0 : (months.length - 1) * monthSpacing + 76);
   const left = isCompact ? 43 : 51;
   const right = width - 25;
@@ -158,8 +170,8 @@ export function MonthlyAssetHistory({ history, firstMonth, loading, onRetry }: {
     <>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div>
-          <h2 className="text-base font-bold text-slate-950 lg:text-lg">Biến động tài sản theo tháng</h2>
-          <p className="mt-1 text-xs text-slate-600">So sánh Vốn đầu tư gốc vs Giá trị tài sản hiện tại qua từng tháng</p>
+          <h2 className="text-base font-bold text-slate-950 lg:text-lg">Biến động tài sản theo {period}</h2>
+          <p className="mt-1 text-xs text-slate-600">{quarterly ? "Số dư cuối từng quý từ Q1/2025. Quý hiện tại tính đến hôm nay." : "So sánh Vốn đầu tư gốc vs Giá trị tài sản hiện tại qua từng tháng"}</p>
         </div>
         <div aria-label="Khoảng thời gian" className="ml-auto inline-flex rounded-lg bg-slate-100 p-0.5" role="group">
           {ranges.map(({ label, count }) => (
@@ -169,7 +181,7 @@ export function MonthlyAssetHistory({ history, firstMonth, loading, onRetry }: {
       </div>
       <div className="relative min-w-0" onPointerLeave={(event) => { if (event.pointerType === "mouse") setSelectedMonth(null); }}>
         <div className="overflow-x-auto overscroll-x-contain [scrollbar-width:thin]" onScroll={() => setSelectedMonth(null)} ref={scroller}>
-          <svg aria-label="Biểu đồ giá trị tài sản và vốn đầu tư theo tháng" className="block max-w-none motion-safe:animate-[asset-chart-in_250ms_ease-out]" height={height} key={range ?? "all"} viewBox={`0 0 ${width} ${height}`} width={width}>
+          <svg aria-label={"Biểu đồ giá trị tài sản và vốn đầu tư theo " + period} className="block max-w-none motion-safe:animate-[asset-chart-in_250ms_ease-out]" height={height} key={range ?? "all"} viewBox={`0 0 ${width} ${height}`} width={width}>
             <defs>
               <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
                 <stop offset="0%" stopColor={assetsColor} stopOpacity=".23" />
@@ -199,8 +211,8 @@ export function MonthlyAssetHistory({ history, firstMonth, loading, onRetry }: {
               const close = point.assetY !== null && Math.abs(point.assetY - point.capitalY) < 26;
               const assetAbove = point.assetY !== null && point.assetY <= point.capitalY;
               const fullLabel = point.assets === null
-                ? `Tháng ${monthLabel(point.month)}. Vốn đầu tư gốc ${moneyFormat.format(point.capital)}. Thiếu giá ${point.missing.join(", ")}`
-                : `Tháng ${monthLabel(point.month)}. Giá trị tài sản ${moneyFormat.format(point.assets)}. Vốn đầu tư gốc ${moneyFormat.format(point.capital)}. Lợi nhuận ${changeText(point.assets - point.capital, point.capital)}`;
+                ? `${periodLabel(point.month)}. Vốn đầu tư gốc ${moneyFormat.format(point.capital)}. Thiếu giá ${point.missing.join(", ")}`
+                : `${periodLabel(point.month)}. Giá trị tài sản ${moneyFormat.format(point.assets)}. Vốn đầu tư gốc ${moneyFormat.format(point.capital)}. Lợi nhuận ${changeText(point.assets - point.capital, point.capital)}`;
               const hitStart = index ? point.x - step / 2 : 0;
               const hitEnd = index < points.length - 1 ? point.x + step / 2 : width;
               return (
@@ -214,7 +226,7 @@ export function MonthlyAssetHistory({ history, firstMonth, loading, onRetry }: {
                       <text fill={capitalColor} x={point.x} y={point.capitalY + (close && assetAbove ? 15 : -9)}>{compactAssetValue(point.capital)}</text>
                     </g>
                   )}
-                  {showMonth && <text className="fill-slate-600 text-[10px]" textAnchor="middle" x={point.x} y={height - 7}>{monthLabel(point.month)}</text>}
+                  {showMonth && <text className="fill-slate-600 text-[10px]" textAnchor="middle" x={point.x} y={height - 7}>{periodLabel(point.month, true)}</text>}
                   <rect aria-label={fullLabel} aria-pressed={active} className="cursor-pointer focus-visible:stroke-teal-600" fill="transparent" height={height - 2} onBlur={() => setSelectedMonth(null)} onClick={() => setSelectedMonth(point.month)} onFocus={() => setSelectedMonth(point.month)} onKeyDown={(event) => {
                     if (event.key === "Escape") setSelectedMonth(null);
                     if (event.key === "Enter" || event.key === " ") {
@@ -229,7 +241,7 @@ export function MonthlyAssetHistory({ history, firstMonth, loading, onRetry }: {
         </div>
         {selected && (
           <div className="pointer-events-none absolute z-10 rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] leading-snug text-slate-700 shadow-lg" role="tooltip" style={{ left: tooltipX, top: Math.min(selected.assetY ?? selected.capitalY, selected.capitalY) < 120 ? Math.min(selected.assetY ?? selected.capitalY, selected.capitalY) + 12 : Math.min(selected.assetY ?? selected.capitalY, selected.capitalY) - 100, width: tooltipWidth }}>
-            <p className="mb-1 font-bold text-slate-950">Tháng {monthLabel(selected.month)}</p>
+            <p className="mb-1 font-bold text-slate-950">{periodLabel(selected.month)}</p>
             <p><span style={{ color: assetsColor }}>●</span> Giá trị tài sản <strong>{selected.assets === null ? "—" : moneyFormat.format(selected.assets)}</strong></p>
             <p><span style={{ color: capitalColor }}>●</span> Vốn đầu tư gốc <strong>{moneyFormat.format(selected.capital)}</strong></p>
             {selected.assets === null ? <p className="mt-1 text-amber-800">{loading ? "Đang tải giá…" : "Thiếu giá " + selected.missing.join(", ")}</p> :
@@ -242,9 +254,9 @@ export function MonthlyAssetHistory({ history, firstMonth, loading, onRetry }: {
         <span className="flex items-center gap-1"><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: capitalColor }} />Vốn đầu tư gốc</span>
       </div>
       {missing.length > 0 && <p role="status" className="mt-3 text-xs text-amber-800">
-        {loading ? "Đang tải giá cuối tháng…" : <>Một số tháng thiếu giá {missing.join(", ")}. <button type="button" className="font-semibold underline" onClick={onRetry}>Thử lại</button></>}
+        {loading ? "Đang tải giá cuối tháng…" : <>Một số {period} thiếu giá {missing.join(", ")}. <button type="button" className="font-semibold underline" onClick={onRetry}>Thử lại</button></>}
       </p>}
-      <p className="mt-3 text-xs leading-relaxed text-slate-500">Giá cuối tháng theo Phú Quý, CafeF và Fmarket. Vàng Tư Nhân quy đổi theo giá mua vào Phú Quý trừ 1 triệu đ/chỉ. Tháng này dùng giá đang lưu.</p>
+      <p className="mt-3 text-xs leading-relaxed text-slate-500">Giá cuối {period} theo Phú Quý, CafeF và Fmarket. Vàng Tư Nhân quy đổi theo giá mua vào Phú Quý trừ 1 triệu đ/chỉ. {quarterly ? "Quý" : "Tháng"} này dùng giá đang lưu.</p>
       <style>{`@keyframes asset-chart-in { from { opacity: .45 } to { opacity: 1 } }`}</style>
     </>
   );

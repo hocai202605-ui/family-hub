@@ -170,6 +170,7 @@ model Investment {
   id            Int          @id @default(autoincrement())
   name          String
   type          AssetType
+  sourceType    String       @default("saving") @map("source_type")
   quantity      Float
   purchasePrice Float
   currentPrice  Float

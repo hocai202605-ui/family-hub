@@ -24,7 +24,8 @@ export const investmentFields = z.object({
   currentPrice: z.number().nonnegative().optional(),
   interestRate: z.number().nullable().optional(),
   term: z.string().nullable().optional(),
-  member: z.enum(["CK", "VK", "CON"]),
+  sourceType: z.enum(["saving", "overdraft"]).optional(),
+  member: z.enum(["CK", "VK", "CON", "GIA_DINH"]),
   note: z.string().trim().optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
@@ -102,6 +103,7 @@ export function formatInvestmentDate(date: Date) {
 }
 
 export function toInvestmentResponse(investment: {
+  sourceType: string;
   id: number;
   name: string;
   type: string;
@@ -118,6 +120,7 @@ export function toInvestmentResponse(investment: {
     id: investment.id,
     name: investment.name,
     type: investment.type,
+    sourceType: investment.sourceType,
     quantity: investment.quantity,
     purchasePrice: investment.purchasePrice,
     currentPrice: investment.currentPrice,

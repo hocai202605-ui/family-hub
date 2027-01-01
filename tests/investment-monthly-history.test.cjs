@@ -38,13 +38,26 @@ test("monthly history carries positions forward, observes dated prices and exclu
   ]);
 });
 
-test("savings accrue through each cutoff and stop at month-end-clamped maturity", () => {
+test("projected interest stays out of net assets even after maturity", () => {
   const saving = investment(1, "SAVING", "2024-01-31", 120_000_000, { interestRate: 12, term: "2" });
   assert.equal(savingMaturityDate(saving.date, "1"), "2024-02-29");
   const history = buildInvestmentMonthlyHistory([saving], "2025-01-10");
   assert.equal(history[0].month, "2024-01");
   assert.equal(history[0].assets, 120_000_000);
-  assert.equal(history[1].assets, 121_160_000);
-  assert.equal(history[2].assets, 122_400_000);
-  assert.equal(history.at(-1).assets, 122_400_000);
+  assert.ok(history.every((point) => point.assets === 120_000_000));
+});
+
+test("only owned deposits and dated net receipts affect the savings contribution", () => {
+  const rows = [
+    investment(1, "SAVING", "2026-07-04", 50_000_000, { sourceType: "overdraft", interestRate: 8.9, term: "12" }),
+    investment(2, "SAVING", "2026-07-05", 200_000_000, { sourceType: "overdraft", interestRate: 8.9, term: "6" }),
+    investment(3, "SAVING", "2026-09-06", 50_000_000, { sourceType: "saving", interestRate: 9.4, term: "12" }),
+    investment(4, "CAKE_BONUS", "2026-08-25", 0, { currentPrice: 83_000 }),
+    investment(5, "OVERDRAFT_REPAY", "2026-09-26", 922_879, { currentPrice: 0 }),
+    investment(6, "DEBT_INTEREST", "2026-10-05", 100_000),
+  ];
+  const history = buildInvestmentMonthlyHistory(rows, "2026-10-05");
+  assert.deepEqual(Array.from(history.slice(-4), (point) => [point.capital, point.assets]), [
+    [0, 0], [0, 83_000], [50_000_000, 49_160_121], [50_000_000, 49_060_121],
+  ]);
 });

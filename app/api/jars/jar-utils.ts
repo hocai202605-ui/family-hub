@@ -156,6 +156,7 @@ export async function ltssNetForYear(range: { start: Date; end: Date }) {
   const rows = await prisma.investment.findMany({
     where: {
       type: { in: ["SAVING", "DEBT", "DEBT_INTEREST"] },
+      NOT: { type: "SAVING", sourceType: "overdraft" },
       date: { gte: range.start, lt: range.end },
     },
     select: {

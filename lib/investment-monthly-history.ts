@@ -26,19 +26,6 @@ export function savingMaturityDate(date: string, term?: string | null) {
   return maturity.toISOString().slice(0, 10);
 }
 
-export function overviewAssetValue(item: DatedInvestment, cutoff: string) {
-  if (item.type !== "SAVING") return assetPresentValue(item);
-
-  const maturity = savingMaturityDate(item.date, item.term);
-  if (!maturity || !item.interestRate) return assetPresentValue({ ...item, term: null });
-
-  const principal = assetInvestmentCost(item);
-  const started = Date.parse(item.date);
-  const ends = Date.parse(maturity);
-  const elapsed = Math.max(0, Math.min(Date.parse(cutoff), ends) - started);
-  return principal + (assetPresentValue(item) - principal) * (elapsed / (ends - started));
-}
-
 function monthIndex(date: string) {
   const [year, month] = date.split("-").map(Number);
   return year * 12 + month - 1;
@@ -59,7 +46,6 @@ export function buildInvestmentMonthlyHistory(investments: DatedInvestment[], to
   const points: InvestmentMonth[] = [];
   const quotes = new Map<string, number>();
   const quantities = new Map<string, number>();
-  const savings: DatedInvestment[] = [];
   let index = 0;
   let capital = 0;
   let fixedAssets = 0;
@@ -77,8 +63,6 @@ export function buildInvestmentMonthlyHistory(investments: DatedInvestment[], to
         if (item.purchasePrice > 0) quotes.set(key, item.purchasePrice);
         quantities.set(key, (quantities.get(key) ?? 0) + item.quantity);
         currentTradedAssets += assetPresentValue(item);
-      } else if (item.type === "SAVING") {
-        savings.push(item);
       } else {
         fixedAssets += assetPresentValue(item);
       }
@@ -93,8 +77,7 @@ export function buildInvestmentMonthlyHistory(investments: DatedInvestment[], to
       }
     }
 
-    const savingAssets = savings.reduce((total, item) => total + overviewAssetValue(item, cutoff), 0);
-    points.push({ month: cutoff.slice(0, 7), assets: Math.round(fixedAssets + tradedAssets + savingAssets), capital: Math.round(capital) });
+    points.push({ month: cutoff.slice(0, 7), assets: Math.round(fixedAssets + tradedAssets), capital: Math.round(capital) });
   }
 
   return points;

@@ -58,15 +58,15 @@ test("today is shown without inventing a baseline when the previous month is mis
   assert.equal(utils.assetHistoryPoints([], "2026-12-29", null).points.length, 0);
 });
 
-test("investment PnL excludes repayments and interest without changing the saved asset valuation", () => {
+test("savings PnL includes recorded cash flows and excludes projected interest", () => {
   for (const type of ["OVERDRAFT_REPAY", "DEBT_INTEREST"]) {
     const item = asset(type, { currentPrice: 0 });
     assert.equal(assetInvestmentCost(item), 0);
-    assert.equal(assetInvestmentPnl(item), 0);
+    assert.equal(assetInvestmentPnl(item), -200);
   }
   assert.equal(assetInvestmentPnl(asset("STOCK")), 40);
   assert.equal(assetInvestmentPnl(asset("STOCK", { currentPrice: 0 })), 0);
-  assert.equal(assetInvestmentPnl(asset("SAVING", { interestRate: 12, term: "6" })), 12);
+  assert.equal(assetInvestmentPnl(asset("SAVING", { interestRate: 12, term: "6" })), 0);
   assert.equal(assetInvestmentPnl(asset("CAKE_BONUS", { purchasePrice: 0, currentPrice: 100 })), 200);
   assert.equal(value(asset("OVERDRAFT_REPAY", { currentPrice: 0 })), -200);
 });
@@ -83,12 +83,13 @@ test("history and live total share the existing valuation rules", () => {
   assert.equal(value(asset("GOLD")), 240);
   assert.equal(value(asset("STOCK", { currentPrice: 0 })), 200);
   assert.equal(value(asset("DEBT")), -240);
-  assert.equal(value(asset("DEBT_INTEREST")), 0);
-  assert.equal(value(asset("SAVING", { interestRate: 12, term: "6" })), 212);
-  for (const type of ["OTHER", "REAL_ESTATE", "OVERDRAFT_REPAY", "CAKE_BONUS", "COMMISSION"]) {
+  assert.equal(value(asset("DEBT_INTEREST")), -200);
+  assert.equal(value(asset("SAVING", { interestRate: 12, term: "6" })), 200);
+  assert.equal(value(asset("SAVING", { sourceType: "overdraft" })), 0);
+  for (const type of ["OTHER", "REAL_ESTATE", "COMMISSION"]) {
     assert.equal(value(asset(type)), 40);
   }
-  assert.equal(utils.snapshotTotal([asset("GOLD"), asset("DEBT"), asset("DEBT_INTEREST")]), 0n);
+  assert.equal(utils.snapshotTotal([asset("GOLD"), asset("DEBT"), asset("DEBT_INTEREST")]), -200n);
   assert.equal(utils.snapshotTotal([asset("GOLD", { quantity: 0.5, currentPrice: 101 })]), 51n);
   assert.throws(() => utils.snapshotTotal([asset("GOLD", { currentPrice: Infinity })]));
 });

@@ -85,7 +85,7 @@ function smoothLine(points: { x: number; y: number }[]) {
 }
 
 export function MonthlyAssetHistory({ history, firstMonth }: { history: InvestmentMonth[]; firstMonth: string }) {
-  const [range, setRange] = useState<number | null>(6);
+  const [range, setRange] = useState<number | null>(12);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [availableWidth, setAvailableWidth] = useState(320);
   const [isMobile, setIsMobile] = useState(true);

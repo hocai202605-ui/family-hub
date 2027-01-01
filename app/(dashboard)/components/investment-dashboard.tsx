@@ -7,9 +7,10 @@ import { PRIVATE_GOLD_DISCOUNT } from "@/lib/gold-pricing";
 import { formatDisplayDate, parseDisplayDate } from "@/lib/display-date";
 import { DateField } from "./date-field";
 import { Icon, IconName } from "./icons";
-import { assetInvestmentCost, assetInvestmentPnl, assetPresentValue } from "@/lib/investment-value";
-import { buildInvestmentMonthlyHistory, overviewAssetValue, overviewInvestmentCost, savingMaturityDate } from "@/lib/investment-monthly-history";
+import { assetInvestmentCost, assetInvestmentPnl, assetPresentValue, projectedInterest, savingCashFlow } from "@/lib/investment-value";
+import { buildInvestmentMonthlyHistory, overviewInvestmentCost, savingMaturityDate } from "@/lib/investment-monthly-history";
 import { compactAssetValue, InvestmentOverviewKpis, MonthlyAssetHistory } from "./monthly-asset-history";
+import { SavingsPanel } from "./savings-panel";
 
 type AssetType =
   | "GOLD"
@@ -26,7 +27,7 @@ type AssetType =
   | "OVERDRAFT_REPAY"
   | "CAKE_BONUS"
   | "COMMISSION";
-type FamilyMember = "CK" | "VK" | "CON";
+type FamilyMember = "CK" | "VK" | "CON" | "GIA_DINH";
 
 type TabKey = "overview" | "gold" | "stock" | "saving" | "fund" | "crypto" | "debt" | "other";
 
@@ -50,11 +51,11 @@ const ASSET_TYPES: AssetType[] = [
 const TAB_ASSET_MAP: Record<Exclude<TabKey, "overview">, AssetType[]> = {
   gold: ["GOLD"],
   stock: ["STOCK"],
-  saving: ["SAVING"],
+  saving: ["SAVING", "CAKE_BONUS", "OVERDRAFT_REPAY", "DEBT_INTEREST"],
   fund: ["FUND_DCDS", "FUND_ETF_VN30"],
   crypto: ["CRYPTO"],
-  debt: ["DEBT", "DEBT_INTEREST", "LOAN"],
-  other: ["REAL_ESTATE", "OTHER", "OVERDRAFT_REPAY", "CAKE_BONUS", "COMMISSION"],
+  debt: ["DEBT", "LOAN"],
+  other: ["OTHER", "COMMISSION"],
 };
 
 const ZERO_PNL_TYPES: AssetType[] = ["DEBT", "LOAN", "DEBT_INTEREST", "OVERDRAFT_REPAY"];
@@ -156,7 +157,8 @@ async function readJsonResponse(response: Response) {
   }
 }
 
-type Investment = {
+export type Investment = {
+  sourceType: "saving" | "overdraft";
   id: number;
   name: string;
   type: AssetType;
@@ -176,6 +178,7 @@ type StockSymbol = {
 };
 
 type InvestmentForm = {
+  sourceType: Investment["sourceType"];
   name: string;
   type: AssetType;
   quantity: string;
@@ -192,6 +195,7 @@ function createEmptyForm(defaultType: AssetType = "GOLD"): InvestmentForm {
   return {
     name: FUND_DEFAULT_NAMES[defaultType] ?? "",
     type: defaultType,
+    sourceType: "saving",
     quantity: "1",
     purchasePrice: "",
     currentPrice: "",
@@ -210,7 +214,7 @@ function defaultTypeForTab(tab: TabKey): AssetType {
     case "saving": return "SAVING";
     case "fund": return "FUND_DCDS";
     case "debt": return "DEBT";
-    case "other": return "REAL_ESTATE";
+    case "other": return "COMMISSION";
     default: return "GOLD";
   }
 }
@@ -237,6 +241,7 @@ const familyMembers: FamilyMember[] = ["CK", "VK", "CON"];
 const memberMeta: Record<FamilyMember, { label: string; role: string; badge: string; dot: string }> = {
   CK: { label: "CK", role: "Chồng", badge: "bg-blue-50 text-blue-700 ring-blue-100", dot: "bg-blue-500" },
   VK: { label: "VK", role: "Vợ", badge: "bg-pink-50 text-pink-700 ring-pink-100", dot: "bg-pink-500" },
+  GIA_DINH: { label: "GĐ", role: "Gia đình", badge: "bg-purple-50 text-purple-700 ring-purple-100", dot: "bg-purple-500" },
   CON: { label: "CON", role: "Con", badge: "bg-lime-50 text-lime-700 ring-lime-100", dot: "bg-lime-500" },
 };
 
@@ -367,7 +372,7 @@ function Badge({ children, className }: { children: ReactNode; className?: strin
 
 function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
-    <label className="grid gap-2 text-sm font-medium text-slate-700" htmlFor={id}>
+    <label className="grid min-w-0 grid-cols-1 gap-2 text-sm font-medium text-slate-700 [&>input]:min-w-0" htmlFor={id}>
       {label}
       {children}
     </label>
@@ -445,12 +450,12 @@ function QuantityCombobox({
   );
 }
 
-function Dialog({ open, title, description, children, onClose }: { open: boolean; title: string; description?: string; children: ReactNode; onClose: () => void }) {
+function Dialog({ open, title, description, children, onClose, sheet = false }: { sheet?: boolean; open: boolean; title: string; description?: string; children: ReactNode; onClose: () => void }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/40 px-4 py-6" role="presentation">
-      <div className="flex min-h-full items-center justify-center">
-        <div aria-modal="true" className="w-full max-w-lg rounded-lg border border-slate-200 bg-white shadow-xl" role="dialog">
+    <div className={cn("fixed inset-0 z-50 overflow-y-auto bg-slate-950/40", sheet ? "md:px-4 md:py-6" : "px-4 py-6")} role="presentation">
+      <div className={cn("flex min-h-full justify-center", sheet ? "items-end md:items-center" : "items-center")}>
+        <div aria-modal="true" className={cn("w-full border border-slate-200 bg-white shadow-xl", sheet ? "max-h-[94dvh] overflow-y-auto overscroll-contain rounded-t-2xl motion-safe:max-md:animate-[saving-sheet_220ms_ease-out] md:max-w-lg md:rounded-lg" : "max-w-lg rounded-lg")} role="dialog">
           <div className="sticky top-0 z-10 flex items-start justify-between gap-4 rounded-t-lg border-b border-slate-100 bg-white p-5">
             <div>
               <h2 className="text-xl font-semibold text-slate-950">{title}</h2>
@@ -564,7 +569,7 @@ function InvestmentDonut({
 
 type AllocationItem = { key: string; label: string; color: string; tab: Exclude<TabKey, "overview">; value: number };
 
-function OverviewAllocation({ investments, today, totalAssets, onNavigate }: { investments: Investment[]; today: string; totalAssets: number; onNavigate: (tab: Exclude<TabKey, "overview">) => void }) {
+function OverviewAllocation({ investments, totalAssets, onNavigate }: { investments: Investment[]; totalAssets: number; onNavigate: (tab: Exclude<TabKey, "overview">) => void }) {
   const [active, setActive] = useState<string | null>(null);
   const pointerType = useRef("");
   const navigationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -572,18 +577,18 @@ function OverviewAllocation({ investments, today, totalAssets, onNavigate }: { i
 
   const definitions: Array<{ key: string; label: string; color: string; tab: Exclude<TabKey, "overview">; types: AssetType[] }> = [
     { key: "gold", label: "Vàng", color: "#F59E0B", tab: "gold", types: ["GOLD"] },
-    { key: "saving", label: "Sổ tiết kiệm", color: "#10B981", tab: "saving", types: ["SAVING"] },
+    { key: "saving", label: "Sổ tiết kiệm", color: "#10B981", tab: "saving", types: TAB_ASSET_MAP.saving },
     { key: "dcds", label: "CCQ CP DCDS", color: "#6366F1", tab: "fund", types: ["FUND_DCDS"] },
     { key: "etf", label: "CCQ ETF VN30", color: "#14B8A6", tab: "fund", types: ["FUND_ETF_VN30"] },
     { key: "stock", label: "Chứng khoán", color: "#3B82F6", tab: "stock", types: ["STOCK"] },
     { key: "loan", label: "Cho vay", color: "#0EA5E9", tab: "debt", types: ["LOAN"] },
     { key: "crypto", label: "Bitcoin / Crypto", color: "#F97316", tab: "crypto", types: ["CRYPTO"] },
-    { key: "other", label: "Khác", color: "#64748B", tab: "other", types: ["REAL_ESTATE", "OTHER", "OVERDRAFT_REPAY", "CAKE_BONUS", "COMMISSION"] },
-    { key: "debt", label: "Nợ", color: "#E11D48", tab: "debt", types: ["DEBT", "DEBT_INTEREST"] },
+    { key: "other", label: "Khác", color: "#64748B", tab: "other", types: [...TAB_ASSET_MAP.other, "REAL_ESTATE"] },
+    { key: "debt", label: "Nợ", color: "#E11D48", tab: "debt", types: ["DEBT"] },
   ];
   const items: AllocationItem[] = definitions.flatMap(({ types, ...definition }) => {
     const matching = investments.filter((item) => types.includes(item.type));
-    return matching.length ? [{ ...definition, value: matching.reduce((sum, item) => sum + overviewAssetValue(item, today), 0) }] : [];
+    return matching.length ? [{ ...definition, value: matching.reduce((sum, item) => sum + assetPresentValue(item), 0) }] : [];
   });
   const positiveTotal = items.reduce((sum, item) => sum + Math.max(0, item.value), 0);
   const percent = (item: AllocationItem) => positiveTotal ? Math.max(0, item.value) / positiveTotal * 100 : 0;
@@ -789,7 +794,7 @@ function InvestmentCard({
   const hidePnl = isZeroPnlType(inv.type);
   const pnl = computePnl(inv);
   const pnlPercent = inv.purchasePrice > 0 ? (pnl / (inv.purchasePrice * inv.quantity)) * 100 : 0;
-  const isSaving = inv.type === "SAVING";
+
 
   return (
     <div className={cn(
@@ -827,59 +832,34 @@ function InvestmentCard({
       </div>
 
       <div className="mt-3 space-y-1.5 border-t border-slate-100 pt-3 text-sm">
-        {isSaving ? (
-          <>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Số tiền gửi</span>
-              <span className="font-semibold text-slate-900">{currency(inv.purchasePrice * inv.quantity)}</span>
-            </div>
-            {inv.interestRate ? (
-              <div className="flex justify-between">
-                <span className="text-slate-500">Lãi suất</span>
-                <span className="font-medium text-slate-700">{inv.interestRate}%/năm{inv.term ? ` · ${inv.term} tháng` : ""}</span>
-              </div>
-            ) : null}
-            <div className="flex justify-between gap-2">
-              <span className="text-slate-500">Ngày đáo hạn dự kiến</span>
-              <span className="font-medium text-slate-700">{savingMaturityLabel(inv.date, inv.term)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Lãi dự kiến</span>
-              <span className="font-bold text-emerald-600">+{currency(pnl)}</span>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="flex justify-between">
-              <span className="text-slate-500">SL × Giá mua</span>
-              <span className="font-medium text-slate-700">{formatQuantity(inv.quantity)} × {currency(inv.purchasePrice)}</span>
-            </div>
-            {inv.currentPrice > 0 && !hidePnl && (
-              <div className="flex justify-between">
-                <span className="text-slate-500">Giá hiện tại</span>
-                <span className="font-semibold text-slate-900">{currency(inv.currentPrice)}</span>
-              </div>
-            )}
-            <div className="flex justify-between">
-              <span className="text-slate-500">Tổng vốn</span>
-              <span className="font-medium text-slate-700">{currency(inv.purchasePrice * inv.quantity)}</span>
-            </div>
-            {!hidePnl && (
-              <div className="flex justify-between">
-                <span className="text-slate-500">Lãi/Lỗ</span>
-                <span className={cn("font-bold", pnl >= 0 ? "text-emerald-600" : "text-rose-600")}>
-                  {pnl >= 0 ? "+" : ""}{currency(pnl)}
-                  <span className="ml-1 text-xs font-semibold">({pnl >= 0 ? "+" : ""}{pnlPercent.toFixed(2)}%)</span>
-                </span>
-              </div>
-            )}
-            {hidePnl && (
-              <div className="flex justify-between">
-                <span className="text-slate-500">Số tiền</span>
-                <span className="font-semibold text-slate-900">{currency(inv.currentPrice > 0 ? inv.currentPrice * inv.quantity : inv.purchasePrice * inv.quantity)}</span>
-              </div>
-            )}
-          </>
+        <div className="flex justify-between">
+          <span className="text-slate-500">SL × Giá mua</span>
+          <span className="font-medium text-slate-700">{formatQuantity(inv.quantity)} × {currency(inv.purchasePrice)}</span>
+        </div>
+        {inv.currentPrice > 0 && !hidePnl && (
+          <div className="flex justify-between">
+            <span className="text-slate-500">Giá hiện tại</span>
+            <span className="font-semibold text-slate-900">{currency(inv.currentPrice)}</span>
+          </div>
+        )}
+        <div className="flex justify-between">
+          <span className="text-slate-500">Tổng vốn</span>
+          <span className="font-medium text-slate-700">{currency(inv.purchasePrice * inv.quantity)}</span>
+        </div>
+        {!hidePnl && (
+          <div className="flex justify-between">
+            <span className="text-slate-500">Lãi/Lỗ</span>
+            <span className={cn("font-bold", pnl >= 0 ? "text-emerald-600" : "text-rose-600")}>
+              {pnl >= 0 ? "+" : ""}{currency(pnl)}
+              <span className="ml-1 text-xs font-semibold">({pnl >= 0 ? "+" : ""}{pnlPercent.toFixed(2)}%)</span>
+            </span>
+          </div>
+        )}
+        {hidePnl && (
+          <div className="flex justify-between">
+            <span className="text-slate-500">Số tiền</span>
+            <span className="font-semibold text-slate-900">{currency(inv.currentPrice > 0 ? inv.currentPrice * inv.quantity : inv.purchasePrice * inv.quantity)}</span>
+          </div>
         )}
       </div>
 
@@ -996,7 +976,7 @@ export function InvestmentDashboard() {
     const tabTypes = TAB_ASSET_MAP[activeTab];
     const normalizedQuery = query.trim().toLowerCase();
     return investments
-      .filter((item) => tabTypes.includes(item.type) || (activeTab === "other" && item.type === "DEBT_INTEREST"))
+      .filter((item) => tabTypes.includes(item.type))
       .filter((item) => {
         if (!normalizedQuery) return true;
         return (
@@ -1018,11 +998,11 @@ export function InvestmentDashboard() {
   }, [tabInvestments]);
 
   const overviewGroups = useMemo(() => TAB_KEYS.filter((key): key is Exclude<TabKey, "overview"> => key !== "overview").map((key) => {
-    const items = overviewInvestments.filter((item) => TAB_ASSET_MAP[key].includes(item.type));
+    const items = overviewInvestments.filter((item) => TAB_ASSET_MAP[key].includes(item.type) || (key === "other" && item.type === "REAL_ESTATE"));
     const cost = items.reduce((sum, item) => sum + overviewInvestmentCost(item), 0);
-    const value = items.reduce((sum, item) => sum + overviewAssetValue(item, today), 0);
+    const value = items.reduce((sum, item) => sum + assetPresentValue(item), 0);
     return { key, count: items.length, cost, value, pnl: value - cost };
-  }).filter((group) => group.count > 0), [overviewInvestments, today]);
+  }).filter((group) => group.count > 0), [overviewInvestments]);
 
   const marketPriceNames = useMemo(() => {
     if (activeTab !== "stock" && activeTab !== "gold") return [];
@@ -1197,6 +1177,7 @@ export function InvestmentDashboard() {
   // ─── Form actions ─────────────────────────────────────────────────────────
 
   function openCreateDialog() {
+    setError(null);
     setEditingId(null);
     const dt = defaultTypeForTab(activeTab);
     setForm(createEmptyForm(dt));
@@ -1204,14 +1185,17 @@ export function InvestmentDashboard() {
   }
 
   function openEditDialog(investment: Investment) {
+    setError(null);
     setEditingId(investment.id);
+    const flow = savingCashFlow(investment);
     setForm({
       name: investment.name,
       type: investment.type,
+      sourceType: investment.sourceType ?? "saving",
       quantity: String(investment.quantity),
-      purchasePrice: String(investment.purchasePrice),
+      purchasePrice: flow === null ? String(investment.purchasePrice) : String(Math.abs(flow) / investment.quantity),
       currentPrice: investment.currentPrice > 0 ? String(investment.currentPrice) : "",
-      interestRate: investment.interestRate ? String(investment.interestRate) : "",
+      interestRate: investment.interestRate != null ? String(investment.interestRate) : "",
       term: investment.term || "",
       member: investment.member,
       note: investment.note,
@@ -1229,7 +1213,7 @@ export function InvestmentDashboard() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const quantity = parseStoredNumber(form.quantity);
-    const purchasePrice = parseStoredNumber(form.purchasePrice);
+    const purchasePrice = activeTab === "other" && !form.purchasePrice ? 0 : parseStoredNumber(form.purchasePrice);
     const currentPrice = form.currentPrice.trim() === "" ? 0 : parseStoredNumber(form.currentPrice);
     const goldQuantityInvalid = form.type === "GOLD" && !isAllowedUnitQuantity(quantity);
 
@@ -1245,12 +1229,14 @@ export function InvestmentDashboard() {
       return;
     }
 
+    const bonus = form.type === "CAKE_BONUS";
     const payload = {
       name: form.name.trim(),
       type: form.type,
+      sourceType: form.type === "SAVING" ? form.sourceType : "saving",
       quantity,
-      purchasePrice,
-      currentPrice,
+      purchasePrice: bonus ? 0 : purchasePrice,
+      currentPrice: bonus ? purchasePrice : activeTab === "saving" ? 0 : currentPrice,
       interestRate: form.interestRate ? Number(form.interestRate) : null,
       term: form.term.trim() || null,
       member: form.member,
@@ -1640,43 +1626,6 @@ export function InvestmentDashboard() {
     );
   }
 
-  function renderSavingTable() {
-    return (
-      <table className="w-full min-w-[750px] border-collapse text-left text-xs">
-        <thead className="bg-slate-50 uppercase tracking-wide text-slate-500">
-          <tr>
-            <th className="w-10 px-3 py-3">{selectAllCheckbox()}</th>
-            <th className="px-3 py-3 font-semibold">Ngân hàng / Tên</th>
-            <th className="px-3 py-3 font-semibold">Ngày gửi</th>
-            <th className="px-3 py-3 text-right font-semibold">Số tiền gửi</th>
-            <th className="px-3 py-3 text-right font-semibold">Lãi suất</th>
-            <th className="px-3 py-3 text-right font-semibold">Kỳ hạn</th>
-            <th className="whitespace-nowrap px-3 py-3 font-semibold">Ngày đáo hạn dự kiến</th>
-            <th className="px-3 py-3 text-right font-semibold">Lãi dự kiến</th>
-            <th className="px-3 py-3 text-right font-semibold">Tổng đáo hạn</th>
-            <th className="px-3 py-3 text-right font-semibold">Thao tác</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {tableBody(tabInvestments, (inv) => {
-            const depositAmount = inv.purchasePrice * inv.quantity;
-            const pnl = computePnl(inv);
-            return (
-              <>
-                <td className="px-3 py-3 text-right font-semibold text-slate-900">{currency(depositAmount)}</td>
-                <td className="px-3 py-3 text-right text-slate-700">{inv.interestRate ? `${inv.interestRate}%/năm` : "—"}</td>
-                <td className="px-3 py-3 text-right text-slate-700">{inv.term ? `${inv.term} tháng` : "—"}</td>
-                <td className="whitespace-nowrap px-3 py-3 text-slate-700">{savingMaturityLabel(inv.date, inv.term)}</td>
-                <td className="px-3 py-3 text-right font-bold text-emerald-600">+{currency(pnl)}</td>
-                <td className="px-3 py-3 text-right font-bold text-slate-900">{currency(depositAmount + pnl)}</td>
-              </>
-            );
-          })}
-        </tbody>
-      </table>
-    );
-  }
-
   function renderFundTable() {
     return (
       <table className="w-full min-w-[800px] border-collapse text-left text-xs">
@@ -1742,41 +1691,6 @@ export function InvestmentDashboard() {
                 <td className="px-3 py-3 text-right font-semibold text-slate-900">{currency(amount)}</td>
                 <td className="px-3 py-3 text-slate-600">{memberMeta[inv.member].role}</td>
                 <td className="px-3 py-3 max-w-[160px] truncate text-slate-500">{inv.note || "—"}</td>
-              </>
-            );
-          }, /* skipDateColumn */ true)}
-        </tbody>
-      </table>
-    );
-  }
-
-  function renderOtherTable() {
-    return (
-      <table className="w-full min-w-[650px] border-collapse text-left text-xs">
-        <thead className="bg-slate-50 uppercase tracking-wide text-slate-500">
-          <tr>
-            <th className="w-10 px-3 py-3">{selectAllCheckbox()}</th>
-            <th className="px-3 py-3 font-semibold">Tên</th>
-            <th className="px-3 py-3 font-semibold">Loại</th>
-            <th className="px-3 py-3 font-semibold">Ngày mua</th>
-            <th className="px-3 py-3 text-right font-semibold">Giá đầu tư</th>
-            <th className="px-3 py-3 text-right font-semibold">Giá HT</th>
-            <th className="px-3 py-3 text-right font-semibold">Lãi/Lỗ</th>
-            <th className="px-3 py-3 text-right font-semibold">Thao tác</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {tableBody(tabInvestments, (inv) => {
-            const meta = assetMeta[inv.type];
-            const pnl = computePnl(inv);
-            const pnlPct = inv.purchasePrice > 0 ? (pnl / (inv.purchasePrice * inv.quantity)) * 100 : 0;
-            return (
-              <>
-                <td className="px-3 py-3"><Badge className={cn("text-[10px] px-1.5 py-0.5", meta.badge)}>{meta.label}</Badge></td>
-                <td className="whitespace-nowrap px-3 py-3 font-medium text-slate-700">{dateLabel(inv.date)}</td>
-                <td className="px-3 py-3 text-right text-slate-500">{currency(inv.purchasePrice)}</td>
-                <td className="px-3 py-3 text-right font-bold text-slate-900">{currency(inv.currentPrice)}</td>
-                <td className="px-3 py-3 text-right">{isZeroPnlType(inv.type) ? "—" : pnlCell(pnl, pnlPct)}</td>
               </>
             );
           }, /* skipDateColumn */ true)}
@@ -1947,39 +1861,72 @@ export function InvestmentDashboard() {
   }
 
   function renderSavingForm() {
+    const book = form.type === "SAVING";
+    const overdraft = form.sourceType === "overdraft";
+    const preview = projectedInterest(Number(form.purchasePrice) * Number(form.quantity), Number(form.interestRate), Number(form.term));
+    const options = book
+      ? [
+          { label: "Tiền tiết kiệm", hint: "Cộng vào Tổng tài sản" },
+          { label: "Tiền thấu chi", hint: "Gửi ăn chênh lệch lãi" },
+        ]
+      : [
+          { label: "+ Thưởng / Lãi nhận", hint: "Cộng vào tài sản" },
+          { label: "- Trả lãi thấu chi", hint: "Trừ khỏi tài sản" },
+        ];
+
     return (
-      <form className="grid gap-4" onSubmit={handleSubmit}>
-        <Field id="name" label="Ngân hàng / Tên sổ (VD: STK Vietcombank)">
-          <input className={inputClass()} id="name" onChange={(e) => setForm((c) => ({ ...c, name: e.target.value }))} required type="text" value={form.name} />
+      <form className="grid min-w-0 gap-3" onSubmit={handleSubmit}>
+        <fieldset className="grid min-w-0 grid-cols-2 gap-2">
+          <legend className="sr-only">{book ? "Nguồn tiền" : "Loại dòng tiền"}</legend>
+          {options.map(({ label, hint }, index) => {
+            const second = index === 1;
+            const checked = second === (book ? overdraft : form.type !== "CAKE_BONUS");
+            const selected = !second ? "border-emerald-500 bg-emerald-50 text-emerald-900"
+              : book ? "border-amber-400 bg-amber-50 text-amber-900" : "border-rose-400 bg-rose-50 text-rose-900";
+            return (
+              <label key={label} className={cn("cursor-pointer rounded-lg border p-2.5 text-xs", checked ? selected : "border-slate-200")}>
+                <span className="flex items-start gap-1.5 font-semibold">
+                  <input type="radio" name="savingKind" required checked={checked} className="mt-0.5 accent-emerald-700"
+                    onChange={() => setForm((current) => book
+                      ? { ...current, sourceType: second ? "overdraft" : "saving" }
+                      : { ...current, type: second ? "OVERDRAFT_REPAY" : "CAKE_BONUS" })} />
+                  {label}
+                </span>
+                <span className="mt-1 block text-[11px]">{hint}</span>
+              </label>
+            );
+          })}
+        </fieldset>
+        {book && overdraft && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">Dòng sẽ tô màu khác &amp; KHÔNG cộng vào Tổng tài sản</p>}
+        <Field id="name" label={book ? "Tên sổ / Ngân hàng" : "Nội dung / Tên khoản"}>
+          <input id="name" className={inputClass()} required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
         </Field>
-
-        <Field id="purchasePrice" label="Số tiền gửi">
-          <input
-            className={inputClass()}
-            id="purchasePrice"
-            inputMode="decimal"
-            onChange={(e) => setForm((c) => ({ ...c, purchasePrice: canonicalizeNumberInput(e.target.value) }))}
-            required
-            value={formatNumberInput(form.purchasePrice)}
-          />
-          {form.purchasePrice && <p className="text-xs italic text-rose-600">{readMoney(form.purchasePrice)}</p>}
-        </Field>
-
-        <div className="grid gap-4 sm:grid-cols-2 rounded-md bg-emerald-50 p-4 border border-emerald-100">
-          <Field id="interestRate" label="Lãi suất (%/năm)">
-            <input className={inputClass()} id="interestRate" min="0" step="any" onChange={(e) => setForm((c) => ({ ...c, interestRate: e.target.value }))} placeholder="VD: 5.5" type="number" value={form.interestRate} />
-          </Field>
-          <Field id="term" label="Kỳ hạn (Tháng)">
-            <input className={inputClass()} id="term" min="1" step="1" onChange={(e) => setForm((c) => ({ ...c, term: e.target.value }))} placeholder="VD: 6" type="number" value={form.term} />
-          </Field>
+        <div className={book ? "grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3" : ""}>
+          {amountField(book ? "Số tiền gửi" : "Số tiền", "purchasePrice")}
+          {book && <Field id="interestRate" label="Lãi suất (%/năm)">
+            <input id="interestRate" className={inputClass()} type="number" inputMode="decimal" min="0" step="any" required value={form.interestRate} onChange={(event) => setForm({ ...form, interestRate: event.target.value })} />
+          </Field>}
         </div>
-
         {memberDateFields()}
-        <p className="text-sm text-slate-600">Ngày đáo hạn dự kiến: <strong>{savingMaturityLabel(form.date, form.term)}</strong></p>
-        {noteField()}
+        {book && <p className="text-xs text-slate-600">Ngày đáo hạn dự kiến: <strong>{savingMaturityLabel(form.date, form.term)}</strong></p>}
+        <div className={book ? "grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3" : ""}>
+          {book && <Field id="term" label="Kỳ hạn (tháng)">
+            <input id="term" className={inputClass()} type="number" min="1" step="1" required value={form.term} onChange={(event) => setForm({ ...form, term: event.target.value })} />
+          </Field>}
+          {noteField()}
+        </div>
+        {book && <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700" aria-live="polite">Lãi dự kiến (chỉ xem, chưa cộng TS): <strong>+{currency(preview)}</strong></p>}
         {formButtons()}
       </form>
     );
+  }
+
+  function amountField(label: string, field: "currentPrice" | "purchasePrice") {
+    return <Field id={field} label={label}>
+      <input className={inputClass()} id={field} inputMode="numeric" required pattern="[1-9][0-9.]*"
+        value={formatNumberInput(form[field])}
+        onChange={(event) => setForm({ ...form, [field]: event.target.value.replace(/[^0-9]/g, "") })} />
+    </Field>;
   }
 
   function renderFundForm() {
@@ -2039,7 +1986,6 @@ export function InvestmentDashboard() {
             value={form.type}
           >
             <option value="DEBT">{assetMeta.DEBT.label}</option>
-            <option value="DEBT_INTEREST">{assetMeta.DEBT_INTEREST.label}</option>
             <option value="LOAN">{assetMeta.LOAN.label}</option>
           </select>
         </Field>
@@ -2069,29 +2015,17 @@ export function InvestmentDashboard() {
 
   function renderOtherForm() {
     return (
-      <form className="grid gap-4" onSubmit={handleSubmit}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field id="type" label="Loại hình">
-            <select
-              className={inputClass()}
-              id="type"
-              onChange={(e) => setForm((c) => ({ ...c, type: e.target.value as AssetType }))}
-              value={form.type}
-            >
-              <option value="REAL_ESTATE">{assetMeta.REAL_ESTATE.label}</option>
-              <option value="CRYPTO">{assetMeta.CRYPTO.label}</option>
-              <option value="OVERDRAFT_REPAY">{assetMeta.OVERDRAFT_REPAY.label}</option>
-              <option value="CAKE_BONUS">{assetMeta.CAKE_BONUS.label}</option>
-              <option value="COMMISSION">{assetMeta.COMMISSION.label}</option>
-              <option value="OTHER">{assetMeta.OTHER.label}</option>
-            </select>
-          </Field>
-          <Field id="name" label="Tên tài sản">
-            <input className={inputClass()} id="name" onChange={(e) => setForm((c) => ({ ...c, name: e.target.value }))} required type="text" value={form.name} />
-          </Field>
-        </div>
-
-        {priceFields("Giá đầu tư", "Giá hiện tại (không bắt buộc)")}
+      <form className="grid gap-3" onSubmit={handleSubmit}>
+        <Field id="type" label="Loại thu nhập">
+          <select id="type" className={inputClass()} value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value as AssetType })}>
+            <option value="COMMISSION">Hoa hồng</option>
+            <option value="OTHER">Thưởng ngoài</option>
+          </select>
+        </Field>
+        <Field id="name" label="Nội dung / Tên khoản">
+          <input id="name" className={inputClass()} required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+        </Field>
+        {amountField("Số tiền", "currentPrice")}
         {memberDateFields()}
         {noteField()}
         {formButtons()}
@@ -2130,18 +2064,20 @@ export function InvestmentDashboard() {
   }
 
   function memberDateFields() {
+    const savingsOrIncome = activeTab === "saving" || activeTab === "other";
+    const managers: FamilyMember[] = savingsOrIncome ? ["CK", "VK", "GIA_DINH"] : familyMembers;
     return (
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="member" label="Người quản lý">
           <select className={inputClass()} id="member" onChange={(e) => setForm((c) => ({ ...c, member: e.target.value as FamilyMember }))} value={form.member}>
-            {familyMembers.map((member) => (
+            {managers.map((member) => (
               <option key={member} value={member}>
                 {memberMeta[member].role}
               </option>
             ))}
           </select>
         </Field>
-        <Field id="date" label="Ngày mua/bắt đầu">
+        <Field id="date" label={savingsOrIncome && form.type !== "SAVING" ? "Ngày" : "Ngày mua/bắt đầu"}>
           <DateField className={inputClass()} id="date" onChange={(next) => setForm((c) => ({ ...c, date: next }))} required value={form.date} />
         </Field>
       </div>
@@ -2161,7 +2097,7 @@ export function InvestmentDashboard() {
       <div className="mt-2 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <Button className="w-full sm:w-fit" disabled={isSaving} onClick={closeFormDialog} variant="secondary">Hủy</Button>
         <Button className="w-full sm:w-fit" disabled={isSaving} type="submit">
-          {isSaving ? "Đang lưu..." : editingId ? "Lưu thay đổi" : "Thêm tài sản"}
+          {isSaving ? "Đang lưu..." : editingId ? "Lưu thay đổi" : activeTab === "saving" || activeTab === "other" ? "Lưu" : "Thêm tài sản"}
         </Button>
       </div>
     );
@@ -2170,6 +2106,11 @@ export function InvestmentDashboard() {
   // ─── Form dialog title/description per tab ────────────────────────────────
 
   function formTitle() {
+    if (activeTab === "saving") {
+      if (form.type === "SAVING") return editingId ? "Sửa sổ tiết kiệm" : "Thêm Tiết kiệm";
+      return editingId ? "Sửa dòng tiền" : "Ghi thưởng / trả lãi";
+    }
+    if (activeTab === "other") return editingId ? "Sửa thu nhập khác" : "Thêm thu nhập khác";
     if (editingId) return "Sửa tài sản";
     const tab = activeTab === "overview" ? "gold" : activeTab;
     const meta = tabMeta[tab];
@@ -2181,10 +2122,10 @@ export function InvestmentDashboard() {
     switch (tab) {
       case "gold": return "Nhập thông tin vàng, số chỉ và giá mua.";
       case "stock": return "Nhập mã cổ phiếu, số lượng và giá mua.";
-      case "saving": return "Nhập thông tin sổ tiết kiệm, lãi suất và kỳ hạn.";
+      case "saving": return;
       case "fund": return "Nhập thông tin chứng chỉ quỹ, NAV mua và số CCQ.";
       case "debt": return "Nhập thông tin khoản nợ hoặc cho vay.";
-      case "other": return "Nhập thông tin tài sản.";
+      case "other": return;
     }
   }
 
@@ -2192,6 +2133,25 @@ export function InvestmentDashboard() {
 
   function renderTabContent() {
     if (activeTab === "overview") return renderOverview();
+    if (activeTab === "saving" || activeTab === "other") {
+      if (isLoading) return <p role="status">Đang tải…</p>;
+      return <SavingsPanel
+        key={activeTab}
+        incomeOnly={activeTab === "other"}
+        items={investments.filter((item) => TAB_ASSET_MAP[activeTab].includes(item.type))}
+        today={today}
+        error={error}
+        onCreate={openCreateDialog}
+        onCashFlow={() => {
+          setError(null);
+          setEditingId(null);
+          setForm(createEmptyForm("CAKE_BONUS"));
+          setIsFormOpen(true);
+        }}
+        onEdit={openEditDialog}
+        onDelete={setPendingDelete}
+      />;
+    }
     return renderCategoryTab();
   }
 
@@ -2222,7 +2182,7 @@ export function InvestmentDashboard() {
           </Card>
           <Card className="min-w-0 p-3 sm:p-4">
             <h2 className="mb-3 text-base font-bold text-slate-950 lg:text-lg">Phân bổ tài sản</h2>
-            <OverviewAllocation investments={overviewInvestments} today={today} totalAssets={current.assets} onNavigate={navigateToAsset} />
+            <OverviewAllocation investments={overviewInvestments} totalAssets={current.assets} onNavigate={navigateToAsset} />
           </Card>
         </div>
         <Card className="p-4">
@@ -2294,7 +2254,6 @@ export function InvestmentDashboard() {
           {activeTab === "fund" && ccqPriceStr && <p className="text-xs font-bold text-indigo-600">{ccqPriceStr}</p>}
           {priceError && <p className="text-xs font-semibold text-rose-600">{priceError}</p>}
 
-          {activeTab === "other" && <div className="grid grid-cols-2 gap-2 text-xs"><div className="rounded bg-emerald-50 p-2 text-emerald-800">Thưởng / Thu nhập khác: {currency(categoryAssets.filter((item) => item.type === "CAKE_BONUS" || item.type === "COMMISSION").reduce((sum, item) => sum + item.currentPrice * item.quantity, 0))}</div><div className="rounded bg-rose-50 p-2 text-rose-800">Chi phí / Trả nợ: {currency(investments.filter((item) => item.type === "OVERDRAFT_REPAY" || item.type === "DEBT_INTEREST").reduce((sum, item) => sum + (item.purchasePrice || item.currentPrice) * item.quantity, 0))}</div></div>}
           {supportsGroups && <div className="flex flex-wrap gap-2" role="group" aria-label="Chế độ xem tài sản"><button className={cn("rounded-md px-3 py-2 text-xs font-semibold", viewMode === "grouped" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700")} onClick={() => setViewMode("grouped")} type="button">Tổng hợp theo mã/loại</button><button className={cn("rounded-md px-3 py-2 text-xs font-semibold", viewMode === "lots" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700")} onClick={() => setViewMode("lots")} type="button">Lịch sử lệnh mua (DCA)</button></div>}
 
           {/* Search */}
@@ -2327,11 +2286,7 @@ export function InvestmentDashboard() {
         ) : null}
 
         {/* Desktop table */}
-        {activeTab === "other" ? <div className="grid gap-4 p-3">{[
-          { label: "Thưởng / Thu nhập khác", types: ["CAKE_BONUS", "COMMISSION"] },
-          { label: "Chi phí / Trả nợ", types: ["OVERDRAFT_REPAY", "DEBT_INTEREST"] },
-          { label: "Tài sản khác", types: ["REAL_ESTATE", "OTHER"] },
-        ].map((section) => { const search = query.trim().toLowerCase(); const items = investments.filter((item) => section.types.includes(item.type) && (!search || item.name.toLowerCase().includes(search) || item.note.toLowerCase().includes(search) || assetMeta[item.type].label.toLowerCase().includes(search))); return <section className="grid gap-2" key={section.label}><h3 className="text-sm font-bold text-slate-700">{section.label} · {items.length} khoản</h3>{items.map((inv) => <InvestmentCard key={inv.id} inv={inv} isSelected={selectedIds.includes(inv.id)} showType onToggleSelect={() => toggleSelectInvestment(inv.id)} onEdit={() => openEditDialog(inv)} onDelete={() => setPendingDelete(inv)} />)}</section>; })}</div> : supportsGroups && viewMode === "grouped" ? <div className="grid max-h-[600px] gap-2 overflow-y-auto p-3">
+        {supportsGroups && viewMode === "grouped" ? <div className="grid max-h-[600px] gap-2 overflow-y-auto p-3">
           {isLoading ? <p className="p-3 text-sm text-slate-500">Đang tải...</p> : error ? <p className="p-3 text-sm text-rose-600">{error}</p> : groups.length === 0 ? <p className="p-3 text-sm text-slate-500">Chưa có dữ liệu</p> : groups.map(({ key, items }) => {
             const qty = items.reduce((sum, item) => sum + item.quantity, 0);
             const cost = items.reduce((sum, item) => sum + assetCostValue(item), 0);
@@ -2347,7 +2302,6 @@ export function InvestmentDashboard() {
         <div className="hidden md:block overflow-x-auto max-h-[540px] overflow-y-auto">
           {activeTab === "gold" && renderGoldTable()}
           {activeTab === "stock" && renderStockTable()}
-          {activeTab === "saving" && renderSavingTable()}
           {activeTab === "fund" && renderFundTable()}
           {activeTab === "crypto" && renderCryptoTable()}
           {activeTab === "debt" && renderDebtTable()}
@@ -2385,7 +2339,7 @@ export function InvestmentDashboard() {
         {supportsGroups && categoryAssets.length > 0 && (
           <AssetOverviewDonut tab={activeTab} cost={categoryCost} value={categoryTotalAssets} quantity={quantity} />
         )}
-        {["gold", "stock", "saving", "other", "fund"].includes(activeTab) ? (
+        {supportsGroups ? (
           <div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-slate-500">Tổng vốn</p><p className="font-bold">{currency(categoryCost)}</p></div><div><p className="text-slate-500">Giá vốn TB</p><p className="font-bold">{sameAsset && quantity ? currency(categoryCost / quantity) : "—"}</p></div><div><p className="text-slate-500">Giá trị hiện tại</p><p className="font-bold">{currency(categoryTotalAssets)}</p></div><div><p className="text-slate-500">Lãi/Lỗ</p><p className={cn("font-bold", categoryPnl < 0 ? "text-rose-600" : "text-emerald-700")}>{currency(categoryPnl)}</p></div></div>
         ) : (
           <>
@@ -2493,8 +2447,9 @@ export function InvestmentDashboard() {
       </div>}
 
       {/* Form dialog */}
-      <Dialog description={formDescription()} onClose={closeFormDialog} open={isFormOpen} title={formTitle()}>
+      <Dialog sheet={activeTab === "saving" || activeTab === "other"} description={formDescription()} onClose={closeFormDialog} open={isFormOpen} title={formTitle()}>
         {renderForm()}
+        {error && <p role="alert" className="mt-2 text-sm text-rose-700">{error}</p>}
       </Dialog>
 
       <Dialog description="Quản lý danh sách mã dùng trong dropdown chứng khoán." onClose={closeStockSymbolDialog} open={isStockSymbolDialogOpen} title="Quản lý mã cổ phiếu">

@@ -26,13 +26,14 @@ type MonthRow = {
 };
 
 type InvestmentRow = {
+  sourceType?: string;
   type: string;
   quantity: number;
   purchasePrice: number;
   date: string;
 };
 
-const EXCLUDED_TYPES = new Set(["DEBT", "DEBT_INTEREST", "LOAN"]);
+const EXCLUDED_TYPES = new Set(["DEBT", "DEBT_INTEREST", "LOAN", "CAKE_BONUS", "OVERDRAFT_REPAY"]);
 
 function monthFromDate(date: string) {
   const key = date.slice(0, 10);
@@ -135,6 +136,7 @@ export function YearlyInvestmentDashboard() {
       const month = monthFromDate(item.date);
       const key = toAssetKey(item.type);
       if (!month || !key) continue;
+      if (item.type === "SAVING" && item.sourceType === "overdraft") continue;
       const amount = item.quantity * item.purchasePrice;
       if (!Number.isFinite(amount) || amount <= 0) continue;
       const row = rows[month - 1];

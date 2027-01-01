@@ -13,7 +13,7 @@ export async function captureMonthlyAssetSnapshot(now = new Date()) {
 
     const investments = await tx.investment.findMany({
       where: { date: { lte: dateFromInput(`${month}-01`) } },
-      select: { type: true, quantity: true, purchasePrice: true, currentPrice: true, interestRate: true, term: true },
+      select: { type: true, sourceType: true, quantity: true, purchasePrice: true, currentPrice: true },
     });
     // Unique month + skipDuplicates makes repeated/concurrent cron deliveries safe.
     const result = await tx.monthlyAssetSnapshot.createMany({

@@ -19,12 +19,14 @@ test("market price checks access and validation before database writes and updat
     findMany: async ({ where }) => rows.filter((item) => item.type === where.type),
     updateMany: async ({ where, data }) => { writes++; for (const row of rows) if (where.id.in.includes(row.id) && row.type === where.type) Object.assign(row, data); },
   } }) };
+  const pricing = { "@/lib/gold-pricing": load("lib/gold-pricing.ts") };
   const route = load("app/api/investments/market-price/route.ts", {
+    ...pricing,
     "next/server": { NextResponse: { json: (body, init) => ({ body, status: init?.status ?? 200 }) } },
     "@/lib/auth": { requireApiAccess: async () => permitted ? { user: { username: "tester" } } : { response: { status: 403 } } },
     "@/lib/audit": { auditUsername: () => "tester" },
     "@/lib/prisma": { prisma },
-    "../investment-utils": load("app/api/investments/investment-utils.ts"),
+    "../investment-utils": load("app/api/investments/investment-utils.ts", pricing),
   });
   const request = (payload) => ({ json: async () => payload });
   assert.equal((await route.PATCH(request({}))).status, 403);

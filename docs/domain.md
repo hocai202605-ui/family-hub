@@ -30,7 +30,9 @@ Transactions are **not** scoped per `User` id; they are household-wide and tagge
 
 ### Six jars (chi tiêu năm)
 
-Household-global `ExpenseJar` rows (`NEC` 55%, `LTSS` 10%, `EDU` 10%, `PLAY` 10%, `FFA` 10%, `GIVE` 5%) with a yearly `limitAmount` (VND). `ExpenseJarCategory` maps each expense category to **at most one** jar. Users assign categories and edit limits from the yearly report widget. Unassigned categories still appear in the donut, not in a jar. `LTSS` spent is **not** from expense categories: for the selected year it is `SAVING` principal − `DEBT` outstanding − `DEBT_INTEREST` payments (investment rows dated in that year). `FFA` spent is gold + fund certificates (`GOLD` + `FUND_DCDS` + `FUND_ETF_VN30`) market value for rows dated in that year.
+The annual plan defaults to 800,000,000 VND. The allocation order is NEC 35%, FFA 25%, LTSS 25%, PLAY 5%, EDU 5%, GIVE 5%. Annual limits are stored in whole VND. The budget table uses distinct period keys for monthly budgets (`YYYY-MM`), annual budgets (`YYYY`) and annual jar limits (`YYYY:NEC`, etc.). The annual report derives percentages from those amounts. Years without a saved plan use the recommended allocation. Earlier global limit fields remain intact.
+
+Jar names and category assignments are household-wide. Each expense category belongs to at most one jar. `PUT /api/jars` saves the annual amounts and optional label and assignment changes together. All jars include expenses from their assigned categories for the report year. LTSS also includes owned savings principal less outstanding debt and loan interest payments. FFA also includes the market value of gold and fund certificates purchased that year. Each investment contribution is floored at zero.
 
 ### Expense / Income
 

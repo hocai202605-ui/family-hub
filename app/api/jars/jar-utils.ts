@@ -1,9 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { DEFAULT_MONTHLY_BUDGET } from "@/app/api/budgets/budget-utils";
-
-export const JAR_IDS = ["NEC", "LTSS", "EDU", "PLAY", "FFA", "GIVE"] as const;
-export type JarId = (typeof JAR_IDS)[number];
+import { DEFAULT_ANNUAL_BUDGET, MAX_BUDGET, jarOrder as JAR_IDS, type JarId } from "@/lib/expense-plan";
+export { JAR_IDS, type JarId };
 
 export const jarIdSchema = z.enum(JAR_IDS);
 
@@ -25,7 +23,21 @@ export const jarPatchSchema = z
     },
   );
 
-const YEARLY_BUDGET_BASE = DEFAULT_MONTHLY_BUDGET * 12;
+// Annual periods share the budget table, separate from monthly keys (YYYY-MM).
+export function annualKeys(year: string) {
+  return [year, ...JAR_IDS.map(id => year + ":" + id)];
+}
+
+export const planSchema = z.object({
+  year: z.string().regex(/^\d{4}$/),
+  budget: z.int().positive().max(MAX_BUDGET),
+  limits: z.array(z.int().nonnegative()).length(JAR_IDS.length),
+  edit: z.object({
+    id: jarIdSchema,
+    label: z.string().trim().min(1).max(40),
+    categoryIds: z.array(z.string().min(1)),
+  }).optional(),
+}).refine(plan => plan.limits.every(limit => limit <= plan.budget));
 
 export const DEFAULT_JARS: Array<{
   id: JarId;
@@ -37,41 +49,41 @@ export const DEFAULT_JARS: Array<{
   {
     id: "NEC",
     label: "Thiết yếu",
-    targetPercent: 55,
+    targetPercent: 35,
     sortOrder: 1,
     defaultCategoryIds: ["Food", "Utilities", "Transport"],
   },
   {
     id: "FFA",
     label: "Tự do tài chính",
-    targetPercent: 10,
+    targetPercent: 25,
     sortOrder: 2,
     defaultCategoryIds: [],
   },
   {
     id: "LTSS",
     label: "Tiết kiệm dài hạn",
-    targetPercent: 10,
+    targetPercent: 25,
     sortOrder: 3,
     defaultCategoryIds: [],
   },
   {
     id: "PLAY",
     label: "Hưởng thụ",
-    targetPercent: 10,
+    targetPercent: 5,
     sortOrder: 4,
     defaultCategoryIds: ["Shopping", "Entertainment"],
   },
   {
     id: "EDU",
-    label: "Giáo dục",
-    targetPercent: 10,
+    label: "Giáo dục và Sức khỏe",
+    targetPercent: 5,
     sortOrder: 5,
     defaultCategoryIds: [],
   },
   {
     id: "GIVE",
-    label: "Cho đi / Hiếu hỉ",
+    label: "Cho đi / Hiếu hỉ / MQH",
     targetPercent: 5,
     sortOrder: 6,
     defaultCategoryIds: [],
@@ -79,31 +91,20 @@ export const DEFAULT_JARS: Array<{
 ];
 
 export function defaultLimitForPercent(targetPercent: number) {
-  return Math.round((YEARLY_BUDGET_BASE * targetPercent) / 100);
+  return Math.round((DEFAULT_ANNUAL_BUDGET * targetPercent) / 100);
 }
 
 export async function ensureDefaultJars(actor: string) {
-  for (const jar of DEFAULT_JARS) {
-    await prisma.expenseJar.upsert({
-      where: { id: jar.id },
-      create: {
-        id: jar.id,
-        label: jar.label,
-        targetPercent: jar.targetPercent,
-        limitAmount: defaultLimitForPercent(jar.targetPercent),
-        sortOrder: jar.sortOrder,
-        createdBy: actor,
-        updatedBy: actor,
-      },
-      update: { sortOrder: jar.sortOrder },
-    });
-  }
-
-  const assignmentCount = await prisma.expenseJarCategory.count();
-  if (assignmentCount > 0) {
-    return;
-  }
-
+  const existing = await prisma.expenseJar.count({ where: { id: { in: [...JAR_IDS] } } });
+  if (existing === JAR_IDS.length) return;
+  await prisma.expenseJar.createMany({
+    data: DEFAULT_JARS.map(({ id, label, targetPercent, sortOrder }) => ({
+      id, label, targetPercent, sortOrder, limitAmount: defaultLimitForPercent(targetPercent),
+      createdBy: actor, updatedBy: actor,
+    })),
+    skipDuplicates: true,
+  });
+  if (existing) return;
   const expenseCategories = await prisma.category.findMany({
     where: { type: "EXPENSE" },
     select: { id: true },
@@ -133,12 +134,12 @@ export const INVESTMENT_JAR_COPY: Record<
   LTSS: {
     hint: "Sổ tiết kiệm − nợ",
     dialog: "Đổi tên và hạn mức. Số thực tế lấy từ sổ tiết kiệm trừ nợ và trả lãi vay trong năm đang xem.",
-    note: "Số đã dùng = tiền gửi sổ tiết kiệm − (nợ + trả nợ lãi vay) theo năm báo cáo. Không gán danh mục chi.",
+    note: "Số đã dùng = tiền gửi sổ tiết kiệm − (nợ + trả nợ lãi vay) theo năm báo cáo. Cộng thêm chi tiêu thuộc các danh mục được gán.",
   },
   FFA: {
     hint: "Vàng + CCQ",
     dialog: "Đổi tên và hạn mức. Số thực tế lấy từ đầu tư vàng và chứng chỉ quỹ trong năm đang xem.",
-    note: "Số đã dùng = giá trị vàng + chứng chỉ quỹ (DCDS, ETF VN30) theo năm báo cáo. Không gán danh mục chi.",
+    note: "Số đã dùng = giá trị vàng + chứng chỉ quỹ (DCDS, ETF VN30) theo năm báo cáo. Cộng thêm chi tiêu thuộc các danh mục được gán.",
   },
 };
 

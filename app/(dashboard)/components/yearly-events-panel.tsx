@@ -1,12 +1,14 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   apiCreateEvent, apiCreateEventCategory, apiDeleteEvent, apiUpdateEvent,
   type GrowthEvent, type GrowthEventCategory,
 } from "@/lib/growth-api";
 import { buildMonthCells, WEEKDAY_HEADERS } from "@/lib/calendar-month";
-import { lunarFullLabelFromDateKey } from "@/lib/lunar-date";
+import { calendarDates, getVietnamHolidays, lunarDayLabel, type FamilyHoliday } from "@/lib/vietnam-holidays";
+import { formatDisplayDate } from "@/lib/display-date";
+import { solarToLunar, lunarFullLabelFromDateKey } from "@/lib/lunar-date";
 import { vietnamToday } from "@/lib/vietnam-date";
 import { DateField } from "./date-field";
 import { Icon } from "./icons";
@@ -24,21 +26,6 @@ const DAYS_IN_MS = 86_400_000;
 const fieldClass = "min-h-10 rounded-lg border border-slate-200 bg-white px-2.5 text-base text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 md:text-sm";
 const primaryClass = "inline-flex min-h-10 items-center justify-center gap-1 rounded-lg bg-slate-900 px-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50";
 const iconButtonClass = "grid size-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-35";
-
-function subscribeDesktop(notify: () => void) {
-  const media = window.matchMedia("(min-width: 1280px)");
-  media.addEventListener("change", notify);
-  return () => media.removeEventListener("change", notify);
-}
-
-function isDesktopViewport() { return window.matchMedia("(min-width: 1280px)").matches; }
-function subscribeMobile(notify: () => void) {
-  const media = window.matchMedia("(min-width: 768px)");
-  media.addEventListener("change", notify);
-  return () => media.removeEventListener("change", notify);
-}
-function isMobileViewport() { return !window.matchMedia("(min-width: 768px)").matches; }
-function serverViewport() { return false; }
 
 function cn(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
@@ -79,49 +66,136 @@ function CategoryChip({ label, color, selected, onClick }: {
   );
 }
 
-function EventMonth({ monthKey, today, eventsByDate, selectedDay, onDay, compact }: {
+type CalendarEvent = GrowthEvent | FamilyHoliday;
+
+function lunarOf(event: CalendarEvent) {
+  if ("isHoliday" in event) return event.lunar;
+  const [year, month, day] = event.date.split("-").map(Number);
+  return lunarDayLabel(solarToLunar(day, month, year));
+}
+
+const EventMonth = memo(function EventMonth({ monthKey, today, eventsByDate, selectedDay, onDay }: {
   monthKey: string;
   today: string;
-  eventsByDate: Map<string, GrowthEvent[]>;
+  eventsByDate: Map<string, CalendarEvent[]>;
   selectedDay: string | null;
   onDay: (date: string) => void;
-  compact?: boolean;
 }) {
   const cells = useMemo(() => buildMonthCells(monthKey), [monthKey]);
   return (
-    <section aria-label={`Tháng ${monthOf(monthKey)} năm ${monthKey.slice(0, 4)}`} className="min-w-0">
+    <section aria-label={`Tháng ${monthOf(monthKey)} năm ${monthKey.slice(0, 4)}`} className="min-w-0 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+      <h2 className="mb-1 px-1 text-sm font-semibold text-slate-800">Tháng {monthOf(monthKey)}</h2>
       <div className="grid grid-cols-7 text-center text-[11px] font-semibold text-slate-500">
-        {WEEKDAY_HEADERS.map((day) => <span className="py-1" key={day}>{day}</span>)}
+        {WEEKDAY_HEADERS.map(day => <span className="py-1" key={day}>{day}</span>)}
       </div>
       <div className="grid grid-cols-7">
-        {cells.map((cell) => {
-          const dayEvents = cell.inMonth ? eventsByDate.get(cell.dateKey) : undefined;
-          const colors = Array.from(new Set(dayEvents?.map((event) => categoryColor(event.categoryId, event.category?.color))));
+        {cells.map((cell, index) => {
+          if (!cell.inMonth) return <span key={cell.dateKey} />;
+          const items = eventsByDate.get(cell.dateKey) ?? [];
+          const holiday = items.find((item): item is FamilyHoliday => "isHoliday" in item);
+          const family = items.filter(item => !("isHoliday" in item));
+          const colors = Array.from(new Set(family.map(item => categoryColor(item.categoryId, item.category?.color))));
           const ring = colors.length > 1
             ? `conic-gradient(${colors.map((color, i) => `${color} ${i / colors.length * 100}% ${(i + 1) / colors.length * 100}%`).join(", ")})`
             : colors[0];
           const selected = selectedDay === cell.dateKey;
           const isToday = cell.dateKey === today;
-          const content = (
-            <>
-              <span className={cn("grid place-items-center rounded-full p-[2px]", compact ? "size-[19px] text-[10px]" : "size-7 text-sm")} style={ring ? { background: ring } : undefined}>
-                <span className={cn("grid size-full place-items-center rounded-full leading-none", selected ? "bg-slate-900 text-white" : isToday ? "bg-amber-100 text-amber-900" : "bg-white")}>{cell.solarDay}</span>
-              </span>
-              <span className={cn("leading-none text-slate-500", compact ? "text-[9px]" : "text-[10px]")}>{cell.inMonth ? cell.lunarLabel : ""}</span>
-            </>
-          );
-          const cellClass = cn("flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-md font-semibold", compact ? "min-h-8" : "min-h-11", !cell.inMonth && "opacity-30");
-          if (!dayEvents?.length) return <div aria-current={isToday ? "date" : undefined} className={cellClass} key={cell.dateKey}>{content}</div>;
-          const label = `${displayDay(cell.dateKey)}, âm lịch ${cell.lunarLabel}: ${dayEvents.map((event) => event.text).join(", ")}`;
+          const lunar = holiday && !holiday.lunar.startsWith("01/") ? String(Number(holiday.lunar.slice(0, 2))) : cell.lunarLabel;
+          const label = formatDisplayDate(cell.dateKey) + " · " + items.map(item => item.text + " (" + lunarOf(item) + " ÂL)").join(", ");
           return (
-            <button aria-current={isToday ? "date" : undefined} aria-label={label} aria-pressed={selected} className={cn(cellClass, "hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500", selected && "bg-amber-50")} data-event-day={cell.dateKey} key={cell.dateKey} onClick={() => onDay(cell.dateKey)} title={label} type="button">
-              {content}
+            <button key={cell.dateKey} type="button" data-event-day={cell.dateKey}
+              aria-current={isToday ? "date" : undefined} aria-pressed={selected} aria-label={items.length ? label : formatDisplayDate(cell.dateKey)}
+              className={cn("group relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg hover:bg-slate-100 focus-visible:outline-amber-500 sm:min-h-[37px]",
+                selected && "bg-amber-50 ring-1 ring-inset ring-amber-400")}
+              onClick={() => onDay(cell.dateKey)}>
+              <span className="grid size-6 max-w-full place-items-center rounded-full p-[2px] text-xs font-bold sm:size-[21px] sm:text-[11px]" style={{ background: ring }}>
+                <span className={cn("grid size-full place-items-center rounded-full leading-none",
+                  holiday ? holiday.categoryId === "day-off" ? "bg-red-100 text-red-800" : "bg-orange-100 text-orange-800"
+                  : isToday ? "bg-slate-900 text-white" : "bg-white text-slate-800")}>{cell.solarDay}</span>
+              </span>
+              <span className="relative whitespace-nowrap pb-1 text-[10px] leading-none text-slate-500 sm:text-[9px]">
+                {lunar}
+                {holiday && <span className="absolute bottom-0 left-1/2 size-[3px] -translate-x-1/2 rounded-full" style={{ backgroundColor: holiday.category.color }} />}
+              </span>
+              {!!items.length && (
+                <span role="tooltip" className="pointer-events-none absolute bottom-full z-30 mb-1 hidden w-44 rounded-lg bg-slate-900 px-2.5 py-2 text-left text-xs text-white shadow-lg group-hover:block group-focus-visible:block"
+                  style={{ left: "50%", transform: `translateX(-${(index % 7 + 0.5) * 100 / 7}%)` }}>
+                  <b>{formatDisplayDate(cell.dateKey)}</b>
+                  {items.map(event => <span className="mt-1 block [overflow-wrap:anywhere]" key={event.id}>{event.text} · {lunarOf(event)} ÂL</span>)}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
     </section>
   );
+});
+
+function LunarPicker({ value, onChange }: { value: string; onChange: (date: string) => void }) {
+  const year = Number(value.slice(0, 4));
+  const months = useMemo(() => {
+    const groups = new Map<string, ReturnType<typeof calendarDates>>();
+    for (const entry of calendarDates(year)) {
+      const { month, year: lunarYear, leap } = entry.lunar;
+      const key = `Tháng ${month}${leap ? " nhuận" : ""}/${lunarYear}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(entry);
+    }
+    return groups;
+  }, [year]);
+  const active = Array.from(months.keys()).find(key => months.get(key)!.some(row => row.date === value));
+  if (!active) return null;
+  const days = months.get(active)!;
+  return (
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+      <select className={fieldClass} id="family-event-date" aria-label="Ngày âm lịch" value={value} onChange={e => onChange(e.target.value)}>
+        {days.map(row => <option key={row.date} value={row.date}>Ngày {row.lunar.day}</option>)}
+      </select>
+      <select aria-label="Tháng âm lịch" className={cn(fieldClass, "min-w-0")} value={active}
+        onChange={e => {
+          const day = days.find(row => row.date === value)?.lunar.day;
+          const options = months.get(e.target.value)!;
+          onChange((options.find(row => row.lunar.day === day) ?? options[0]).date);
+        }}>
+        {Array.from(months.keys(), key => <option key={key}>{key}</option>)}
+      </select>
+      <p className="col-span-2 text-xs text-slate-600">Dương lịch {formatDisplayDate(value)}</p>
+    </div>
+  );
+}
+
+function EventItem({ item, today, onEdit }: {
+  item: CalendarEvent; today: string; onEdit: (event: GrowthEvent) => void;
+}) {
+  const days = daysUntil(item.date, today);
+  const holiday = "isHoliday" in item;
+  const color = holiday ? item.category.color : categoryColor(item.categoryId, item.category?.color);
+  const content = <>
+    <span className="flex flex-col items-center justify-center border-r border-slate-200 pr-1 text-center">
+      <time className="text-sm font-bold tabular-nums" dateTime={item.date}>{displayDay(item.date)}</time>
+      <span className="mt-0.5 text-[10px] tabular-nums leading-tight text-slate-600">{lunarOf(item)} ÂL</span>
+    </span>
+    <span className="min-w-0">
+      <span className="mb-1 flex flex-wrap items-center gap-1 text-[10px] font-semibold">
+        {holiday && <span className="rounded-full bg-orange-100 px-1.5 py-0.5 text-orange-800">Lễ VN</span>}
+        <span className="inline-flex max-w-full items-center gap-1 rounded-full border bg-white px-1.5 py-0.5" style={{ borderColor: color + "80" }}>
+          <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+          <span className="break-words">{item.category?.label ?? "Khác"}</span>
+        </span>
+        <span className={cn("rounded-full px-1.5 py-0.5", days < 0 ? "bg-slate-100 text-slate-600" : days === 0 ? "bg-emerald-600 text-white" : "bg-emerald-50 text-emerald-800")}>
+          {days < 0 ? "Đã qua" : days === 0 ? "Hôm nay" : `Còn ${days} ngày`}
+        </span>
+      </span>
+      <span className="block text-sm font-semibold leading-snug text-slate-950 [overflow-wrap:anywhere]">{item.text}</span>
+    </span>
+  </>;
+  const base = "grid w-full grid-cols-[3.75rem_minmax(0,1fr)] gap-2 rounded-lg border border-l-[3px] p-2 text-left";
+  return <li>
+    {"isHoliday" in item
+      ? <div className={cn(base, "border-orange-100 bg-orange-50/60")} style={{ borderLeftColor: color }}>{content}</div>
+      : <button type="button" className={cn(base, "bg-white hover:bg-slate-50")} style={{ borderLeftColor: color }} onClick={() => onEdit(item)}>{content}</button>}
+  </li>;
 }
 
 export function YearlyEventsPanel({ year, availableYears, events, categories, isLoading, loadError, onYearChange, onChanged }: {
@@ -135,17 +209,13 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
   onChanged: () => void;
 }) {
   const today = vietnamToday();
-  const isDesktop = useSyncExternalStore(subscribeDesktop, isDesktopViewport, serverViewport);
-  const isMobile = useSyncExternalStore(subscribeMobile, isMobileViewport, serverViewport);
-  const [view, setView] = useState<"list" | "month">("list");
-  const [mobileTab, setMobileTab] = useState<"month" | "list">("month");
+  const [showHolidays, setShowHolidays] = useState(true);
+  const [useLunar, setUseLunar] = useState(false);
   const [monthFilter, setMonthFilter] = useState(0);
-  const [calendarMonth, setCalendarMonth] = useState<number | null>(null);
+  const listPanel = useRef<HTMLElement>(null);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  const [focusedEventDay, setFocusedEventDay] = useState<string | null>(null);
-  const [highlight, setHighlight] = useState<{ day: string; id: string } | null>(null);
   const [form, setForm] = useState<EventForm | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -163,34 +233,30 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
     ? [...categories, newCategory] : categories;
   const yearEvents = useMemo(() => events.filter((event) => event.date.startsWith(`${year}-`))
     .sort((a, b) => a.date.localeCompare(b.date) || a.text.localeCompare(b.text, "vi")), [events, year]);
-  const activeMonth = calendarMonth ?? (today.startsWith(year)
-    ? monthOf(today)
-    : monthOf(yearEvents.find((event) => event.date >= today)?.date ?? yearEvents[0]?.date ?? "0000-01"));
-  const monthView = isMobile ? mobileTab === "month" : !isDesktop && view === "month";
-  const filterText = query.trim().toLocaleLowerCase("vi");
-  const matchesFilters = (event: GrowthEvent) =>
-    (!monthFilter || monthOf(event.date) === monthFilter) &&
-    (categoryFilter === "all" || event.categoryId === categoryFilter) &&
-    (!filterText || [event.text, event.note, event.category?.label].some((text) => text?.toLocaleLowerCase("vi").includes(filterText)));
-
-  const groups = new Map<number, GrowthEvent[]>();
-  for (const event of yearEvents) {
-    const month = monthOf(event.date);
-    if (monthView ? month !== activeMonth || (selectedDay && event.date !== selectedDay) : !matchesFilters(event)) continue;
-    const items = groups.get(month) ?? [];
-    items.push(event);
-    groups.set(month, items);
-  }
-
-  const eventsByDate = useMemo(() => {
-    const days = new Map<string, GrowthEvent[]>();
-    for (const event of yearEvents) {
-      const items = days.get(event.date) ?? [];
-      items.push(event);
-      days.set(event.date, items);
+  const holidays = useMemo(() => getVietnamHolidays(year), [year]);
+  const { groups, eventsByDate } = useMemo(() => {
+    const visible: CalendarEvent[] = showHolidays ? [...yearEvents, ...holidays] : [...yearEvents];
+    const text = query.trim().toLocaleLowerCase("vi");
+    const groups = new Map<number, CalendarEvent[]>();
+    const eventsByDate = new Map<string, CalendarEvent[]>();
+    for (const item of visible.sort((a, b) => a.date.localeCompare(b.date))) {
+      const month = monthOf(item.date);
+      if (categoryFilter === "holidays" ? !("isHoliday" in item)
+        : categoryFilter !== "all" && item.categoryId !== categoryFilter) continue;
+      if (text && ![item.text, item.category?.label, "note" in item ? item.note : "Lễ Việt Nam"]
+        .some(value => value?.toLocaleLowerCase("vi").includes(text))) continue;
+      if (!eventsByDate.has(item.date)) eventsByDate.set(item.date, []);
+      eventsByDate.get(item.date)!.push(item);
+      if (selectedDay ? item.date !== selectedDay : monthFilter && monthFilter !== month) continue;
+      if (!groups.has(month)) groups.set(month, []);
+      groups.get(month)!.push(item);
     }
-    return days;
-  }, [yearEvents]);
+    return { groups, eventsByDate };
+  }, [yearEvents, holidays, showHolidays, query, categoryFilter, selectedDay, monthFilter]);
+
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [year, monthFilter, categoryFilter, query, selectedDay, showHolidays]);
 
   const { occurred, upcoming7, upcoming30 } = useMemo(() => {
     let occurred = 0, upcoming7 = 0, upcoming30 = 0;
@@ -202,18 +268,6 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
     }
     return { occurred, upcoming7, upcoming30 };
   }, [today, yearEvents]);
-
-  useEffect(() => {
-    if (!highlight || !isDesktop) return;
-    const target = document.getElementById(`event-card-${highlight.id}`);
-    const list = listRef.current;
-    if (target && list) {
-      const top = target.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop - 8;
-      list.scrollTo({ top, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    }
-    const timeout = window.setTimeout(() => setHighlight(null), 2000);
-    return () => window.clearTimeout(timeout);
-  }, [highlight, isDesktop]);
 
   useEffect(() => {
     if (!formOpen) return;
@@ -228,33 +282,29 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
   }, [formOpen]);
 
   function changeYear(next: string) {
-    setCalendarMonth(null);
     setMonthFilter(0);
     setSelectedDay(null);
-    setFocusedEventDay(null);
-    setHighlight(null);
+    setQuery("");
+    setCategoryFilter("all");
     onYearChange(next);
   }
 
-  function changeView(next: "list" | "month") {
-    if (next === view) return;
-    setView(next);
-    setSelectedDay(null);
-  }
-
-  function clickDesktopDay(date: string) {
-    const dayEvents = eventsByDate.get(date);
-    if (!dayEvents?.length) return;
-    const matching = dayEvents.find(matchesFilters);
-    if (!matching) {
-      setMonthFilter(monthOf(date));
-      setCategoryFilter("all");
-      setQuery("");
+  const selectDay = useCallback((date: string) => {
+    setSelectedDay(current => current === date ? null : date);
+    setMonthFilter(0);
+    if (window.matchMedia("(max-width: 767px)").matches) {
+      listPanel.current?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     }
-    setHighlight({ day: date, id: (matching ?? dayEvents[0]).id });
+  }, []);
+
+  function filterCategory(id: string) {
+    if (id === "holidays") setShowHolidays(true);
+    setSelectedDay(null);
+    setCategoryFilter(id);
   }
 
   function openForm(next: EventForm) {
+    setUseLunar(false);
     setNewCatOpen(false);
     setNewCatLabel("");
     setNewCatColor(COLOR_PRESETS[0]);
@@ -264,12 +314,12 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
   }
 
   function openCreate() {
-    const month = monthView ? activeMonth : monthFilter;
+    const month = monthFilter;
     const fallback = month
       ? `${year}-${String(month).padStart(2, "0")}-01`
       : today.startsWith(year) ? today : `${year}-01-01`;
     openForm({
-      date: (monthView ? selectedDay : highlight?.day) ?? fallback,
+      date: selectedDay ?? fallback,
       text: "", note: "", budgetAmount: "",
       categoryId: categoryList.find((item) => item.id === "other")?.id ?? categoryList[0]?.id ?? "",
     });
@@ -297,6 +347,10 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
       if (form.id) await apiUpdateEvent(form.id, data);
       else await apiCreateEvent({ member: "GIA_DINH", ...data });
       setForm(null);
+      setQuery("");
+      setCategoryFilter("all");
+      setMonthFilter(0);
+      setSelectedDay(form.date);
       if (form.date.startsWith(`${year}-`)) onChanged();
       else if (availableYears.includes(form.date.slice(0, 4))) changeYear(form.date.slice(0, 4));
       else onChanged();
@@ -346,167 +400,96 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
   }
 
   return (
-    <section className={cn("grid min-w-0 gap-3 sm:gap-4", isMobile && "pb-[calc(5rem+env(safe-area-inset-bottom))]")}>
-      <header className={cn("flex min-w-0 items-center justify-between gap-2", isMobile && "sticky top-16 z-10 -mx-3 border-b border-slate-200 bg-[#fffaf3] px-3 py-2 sm:-mx-5 sm:px-5")}>
-        <h1 className="text-base font-bold tracking-tight text-slate-950 sm:text-2xl">Sự kiện gia đình</h1>
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <select aria-label="Chọn năm" className={cn(fieldClass, "text-sm")} onChange={(event) => changeYear(event.target.value)} value={year}>
-            {availableYears.map((option) => <option key={option} value={option}>{option}</option>)}
+    <section className="grid min-w-0 gap-3">
+      <header className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <h1 className="text-lg font-bold tracking-tight text-slate-950 sm:text-2xl">Sự kiện gia đình</h1>
+        <div className="flex items-center gap-1.5">
+          <select aria-label="Chọn năm" className={cn(fieldClass, "text-sm")} onChange={e => changeYear(e.target.value)} value={year}>
+            {availableYears.map(option => <option key={option}>{option}</option>)}
           </select>
-          <button className={primaryClass} disabled={categoryList.length === 0} onClick={openCreate} type="button">
-            <Icon className="size-3.5" name="plus" /> {isMobile ? "Thêm" : "Thêm sự kiện"}
+          <button className={primaryClass} disabled={!categoryList.length || isLoading} onClick={openCreate} type="button">
+            <Icon className="size-3.5" name="plus" /> Thêm sự kiện
           </button>
         </div>
       </header>
 
-      {(!isMobile || monthView) && <dl aria-label="Tổng quan sự kiện" className={isMobile
-        ? "grid grid-cols-4 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200"
-        : "grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 md:grid-cols-4"}>
+      <dl aria-label="Tổng quan sự kiện" className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
         {[
           ["Tổng sự kiện", yearEvents.length],
           ["Đã diễn ra", occurred],
           ["Sắp tới 7 ngày", upcoming7],
           ["Sắp tới 30 ngày", upcoming30],
-        ].map(([label, value]) => (
-          <div className={isMobile
-            ? "grid min-w-0 justify-items-center gap-0.5 bg-white px-1 py-1.5 text-center"
-            : "flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 sm:px-3 sm:py-2"} key={label}>
-            <dt className={isMobile ? "text-[10px] font-medium leading-tight text-slate-600" : "text-xs font-medium text-slate-600 sm:text-sm"}>{label}</dt>
-            <dd className="text-base font-bold tabular-nums text-slate-900">{summaryUnavailable ? "—" : value}</dd>
+        ].map(([label, value], index) => (
+          <div className="min-w-0 rounded-xl border bg-white px-3 py-2 shadow-sm" key={label}>
+            <dt className="text-xs font-medium text-slate-600">{label}</dt>
+            <dd className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-xl font-bold tabular-nums text-slate-900">
+              {summaryUnavailable ? "—" : value}
+              {index === 0 && showHolidays && <small className="text-[11px] font-medium text-orange-700">· {holidays.length} ngày lễ VN</small>}
+            </dd>
           </div>
         ))}
-      </dl>}
-
-      {loadError && <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert">{loadError}<button className="shrink-0 font-semibold underline" onClick={onChanged} type="button">Thử lại</button></div>}
-
-      {!isMobile && <div aria-label="Kiểu hiển thị sự kiện" className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 xl:hidden" role="group">
-        {([["list", "Danh sách"], ["month", "Lịch tháng"]] as const).map(([mode, label]) => (
-          <button aria-pressed={view === mode} className={cn("min-h-9 rounded-lg text-sm font-semibold", view === mode ? "bg-white text-slate-950 shadow-sm" : "text-slate-600")} key={mode} onClick={() => changeView(mode)} type="button">{label}</button>
-        ))}
+      </dl>
+      {loadError && <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert">
+        {loadError}<button className="shrink-0 font-semibold underline" onClick={onChanged} type="button">Thử lại</button>
       </div>}
 
-      {monthView && (
-        <div className="rounded-xl border border-slate-200 bg-white p-2.5 xl:hidden">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <button aria-label="Tháng trước" className={iconButtonClass} disabled={activeMonth === 1} onClick={() => { setCalendarMonth(activeMonth - 1); setSelectedDay(null); }} type="button"><Icon className="size-4 rotate-180" name="chevronRight" /></button>
-            <h2 className="font-bold text-slate-950">Tháng {activeMonth}/{year}</h2>
-            <button aria-label="Tháng sau" className={iconButtonClass} disabled={activeMonth === 12} onClick={() => { setCalendarMonth(activeMonth + 1); setSelectedDay(null); }} type="button"><Icon className="size-4" name="chevronRight" /></button>
+      <div aria-label="Lọc theo danh mục" className="flex min-w-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap" role="group">
+        <button type="button" role="switch" aria-checked={showHolidays}
+          onClick={() => {
+            if (showHolidays && categoryFilter === "holidays") setCategoryFilter("all");
+            setShowHolidays(!showHolidays);
+          }}
+          className="mr-1 inline-flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap text-xs font-semibold">
+          <span className={cn("flex h-5 w-9 items-center rounded-full p-0.5 transition-colors", showHolidays ? "bg-orange-600" : "bg-slate-300")}>
+            <span className={cn("size-4 rounded-full bg-white shadow-sm transition-transform", showHolidays && "translate-x-4")} />
+          </span>
+          Hiện ngày lễ VN
+        </button>
+        <CategoryChip color={SYSTEM_COLORS.other} label="Tất cả" onClick={() => filterCategory("all")} selected={categoryFilter === "all"} />
+        <CategoryChip color="#ea580c" label="Lễ Việt Nam" onClick={() => filterCategory("holidays")} selected={categoryFilter === "holidays"} />
+        {categoryList.map(category => <CategoryChip color={categoryColor(category.id, category.color)} key={category.id} label={category.label} onClick={() => filterCategory(category.id)} selected={categoryFilter === category.id} />)}
+      </div>
+
+      <div className="grid min-w-0 items-start gap-3 md:grid-cols-[minmax(275px,34%)_minmax(0,1fr)]">
+        <aside ref={listPanel} className="min-w-0 scroll-mt-20 rounded-xl border bg-white p-2.5 shadow-sm md:sticky md:top-20 lg:top-3">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2 border-b pb-2.5">
+            <div className="relative min-w-0">
+              <Icon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" name="search" />
+              <input aria-label="Tìm sự kiện" className={cn(fieldClass, "w-full pl-8")} onChange={e => setQuery(e.target.value)} placeholder="Tìm sự kiện" type="search" value={query} />
+            </div>
+            <select aria-label="Lọc theo tháng" className={cn(fieldClass, "text-sm")} onChange={e => {
+              setMonthFilter(Number(e.target.value));
+              setSelectedDay(null);
+            }} value={monthFilter}>
+              <option value={0}>Tất cả tháng</option>
+              {MONTHS.map(month => <option key={month} value={month}>Tháng {month}</option>)}
+            </select>
           </div>
-          <EventMonth eventsByDate={eventsByDate} monthKey={`${year}-${String(activeMonth).padStart(2, "0")}`} onDay={(date) => setSelectedDay((current) => current === date ? null : date)} selectedDay={selectedDay} today={today} />
-        </div>
-      )}
-
-      <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)]">
-        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-2.5 sm:p-3 xl:sticky xl:top-3">
-          {!monthView && (
-            <div className="grid min-w-0 gap-2 border-b border-slate-100 pb-2.5">
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                <div className="relative min-w-0">
-                  <Icon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" name="search" />
-                  <input aria-label="Tìm sự kiện" className={cn(fieldClass, "w-full pl-8")} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm sự kiện" type="search" value={query} />
-                </div>
-                <select aria-label="Lọc theo tháng" className={cn(fieldClass, "text-sm")} onChange={(event) => {
-                  const month = Number(event.target.value);
-                  setMonthFilter(month);
-                  if (month && !isMobile) setCalendarMonth(month);
-                }} value={monthFilter}>
-                  <option value={0}>Tất cả tháng</option>
-                  {MONTHS.map((month) => <option key={month} value={month}>Tháng {month}</option>)}
-                </select>
-              </div>
-              <div aria-label="Lọc theo danh mục" className="flex min-w-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden xl:flex-wrap" role="group">
-                <CategoryChip color={SYSTEM_COLORS.other} label="Tất cả" onClick={() => setCategoryFilter("all")} selected={categoryFilter === "all"} />
-                {categoryList.map((category) => <CategoryChip color={categoryColor(category.id, category.color)} key={category.id} label={category.label} onClick={() => setCategoryFilter(category.id)} selected={categoryFilter === category.id} />)}
-              </div>
-            </div>
-          )}
-
-          {isMobile && monthView && (
-            <div className="flex min-h-9 items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-slate-900">Sự kiện tháng{selectedDay ? ` · ${displayDay(selectedDay)}` : ""}</h2>
-              {selectedDay && <button className="min-h-9 shrink-0 px-1 text-xs font-semibold text-slate-700 underline" onClick={() => setSelectedDay(null)} type="button">Xem cả tháng</button>}
-            </div>
-          )}
-          <div className="space-y-3 xl:max-h-[calc(100dvh-9rem)] xl:overflow-y-auto xl:pr-1" ref={listRef}>
-            {isLoading && !yearEvents.length ? <p className="py-6 text-center text-sm text-slate-500" role="status">Đang tải sự kiện…</p> : groups.size === 0 ? (
-              <p className="py-6 text-center text-sm text-slate-500">{loadError ? "Chưa tải được sự kiện." : monthView ? selectedDay ? "Ngày này chưa có sự kiện." : "Tháng này chưa có sự kiện." : "Không có sự kiện khớp bộ lọc."}</p>
-            ) : Array.from(groups, ([month, items]) => (
+          {selectedDay && <div className="mt-2 flex flex-wrap items-center justify-between gap-1 rounded-lg bg-amber-50 p-2 text-xs font-semibold text-amber-900">
+            {formatDisplayDate(selectedDay)}
+            <button type="button" className="underline" onClick={() => setSelectedDay(null)}>Xóa lọc ngày</button>
+          </div>}
+          <div className="max-h-[380px] space-y-3 overflow-y-auto pr-1 [scrollbar-width:thin] md:max-h-[calc(100dvh-13rem)] lg:max-h-[calc(100dvh-9rem)]" ref={listRef}>
+            {isLoading && !yearEvents.length && <p className="py-3 text-center text-sm text-slate-500" role="status">Đang tải sự kiện…</p>}
+            {!isLoading && !groups.size && <p className="py-6 text-center text-sm text-slate-500">{selectedDay ? "Không có sự kiện phù hợp trong ngày này." : "Không có sự kiện khớp bộ lọc."}</p>}
+            {Array.from(groups, ([month, items]) => (
               <section className="pt-2" key={month}>
-                {(!isMobile || !monthView) && <h2 className="mb-1.5 flex items-center justify-between text-sm font-semibold text-slate-700">
-                  {monthView && selectedDay ? `Sự kiện ngày ${displayDay(selectedDay)}` : `Tháng ${month}`}
-                  {monthView && selectedDay && <button className="min-h-8 text-xs font-medium text-slate-600 underline" onClick={() => setSelectedDay(null)} type="button">Bỏ chọn ngày</button>}
-                </h2>}
+                <h2 className="mb-1.5 flex items-center justify-between text-sm font-semibold text-slate-700">Tháng {month}</h2>
                 <ul className="space-y-1.5">
-                  {items.map((item) => {
-                    const days = daysUntil(item.date, today);
-                    const lunar = lunarFullLabelFromDateKey(item.date).split(" · ")[0];
-                    const color = categoryColor(item.categoryId, item.category?.color);
-                    const highlighted = (monthView ? selectedDay : highlight?.day) === item.date;
-                    return (
-                      <li key={item.id}>
-                        <button
-                          className={cn("grid w-full grid-cols-[3.35rem_minmax(0,1fr)] gap-2 rounded-lg border px-2 py-2 text-left transition-colors", highlighted ? "border-amber-400 bg-amber-50 ring-1 ring-inset ring-amber-300" : "border-slate-200 bg-white hover:border-slate-400")}
-                          id={`event-card-${item.id}`}
-                          onBlur={() => setFocusedEventDay(null)}
-                          onClick={() => openForm({ id: item.id, date: item.date, text: item.text, note: item.note, budgetAmount: item.budgetAmount == null ? "" : String(item.budgetAmount), categoryId: item.categoryId })}
-                          onFocus={() => setFocusedEventDay(item.date)}
-                          type="button"
-                        >
-                          <span className="flex flex-col items-center justify-center border-r border-slate-200 pr-1 text-center">
-                            <time className="text-sm font-bold tabular-nums text-slate-950" dateTime={item.date}>{displayDay(item.date)}</time>
-                            <span className="text-[10px] leading-tight text-slate-600">{lunar}</span>
-                          </span>
-                          <span className="min-w-0">
-                            <span className="mb-1 flex flex-wrap items-center gap-1">
-                              <span className="inline-flex max-w-full items-center gap-1 rounded-full border bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-800" style={{ borderColor: color }}>
-                                <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
-                                <span className="break-words">{item.category?.label ?? "Khác"}</span>
-                              </span>
-                              <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-semibold", days < 0 ? "bg-slate-100 text-slate-600" : "bg-emerald-50 text-emerald-800")}>{days < 0 ? "Đã diễn ra" : days === 0 ? "Hôm nay" : `Còn ${days} ngày`}</span>
-                            </span>
-                            <span className="block break-words text-sm font-semibold leading-snug text-slate-950">{item.text}</span>
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
+                  {items.map(item => <EventItem key={item.id} item={item} today={today} onEdit={event => openForm({
+                    id: event.id, date: event.date, text: event.text, note: event.note,
+                    budgetAmount: event.budgetAmount == null ? "" : String(event.budgetAmount), categoryId: event.categoryId,
+                  })} />)}
                 </ul>
               </section>
             ))}
           </div>
+        </aside>
+        <div aria-label={`Lịch năm ${year}`} className="grid min-w-0 grid-cols-1 gap-2 min-[500px]:grid-cols-2 xl:grid-cols-3">
+          {MONTHS.map(month => <EventMonth key={month} monthKey={`${year}-${String(month).padStart(2, "0")}`}
+            today={today} selectedDay={selectedDay} onDay={selectDay} eventsByDate={eventsByDate} />)}
         </div>
-
-        {isDesktop && (
-          <div aria-label={`Lịch năm ${year}`} className="hidden min-w-0 grid-cols-3 gap-2 xl:grid">
-            {MONTHS.map((month) => (
-              <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-2" key={month}>
-                <h2 className="mb-1 px-1 text-xs font-semibold text-slate-700">Tháng {month}</h2>
-                <EventMonth compact eventsByDate={eventsByDate} monthKey={`${year}-${String(month).padStart(2, "0")}`} onDay={clickDesktopDay} selectedDay={highlight?.day ?? focusedEventDay} today={today} />
-              </div>
-            ))}
-          </div>
-        )}
       </div>
-
-      {isMobile && (
-        <nav aria-label="Các tab sự kiện gia đình" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 gap-1 border-t border-slate-200 bg-white px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">
-          {([["month", "Tổng quan & Lịch", "calendar"], ["list", "Danh sách", "search"]] as const).map(([tab, label, icon]) => (
-            <button
-              aria-pressed={mobileTab === tab}
-              className={cn("grid min-h-12 min-w-0 content-center justify-items-center gap-0.5 rounded-lg text-xs font-semibold", mobileTab === tab ? "bg-slate-900 text-white" : "text-slate-600")}
-              key={tab}
-              onClick={() => {
-                if (tab === mobileTab) return;
-                setMobileTab(tab);
-                window.scrollTo({ top: 0, behavior: "instant" });
-              }}
-              type="button"
-            >
-              <Icon className="size-[18px]" name={icon} />{label}
-            </button>
-          ))}
-        </nav>
-      )}
 
       {form && (
         <dialog
@@ -527,9 +510,15 @@ export function YearlyEventsPanel({ year, availableYears, events, categories, is
                 <input className={fieldClass} onChange={(event) => updateForm("text", event.target.value)} required value={form.text} />
               </label>
               <div className="grid gap-1 text-sm font-medium">
-                <label htmlFor="family-event-date">Ngày dương lịch</label>
-                <DateField className={cn(fieldClass, "w-full")} id="family-event-date" onChange={(date) => updateForm("date", date)} required value={form.date} />
-                {form.date && <span className="text-xs font-normal text-slate-600">Âm lịch: {lunarFullLabelFromDateKey(form.date)}</span>}
+                <div className="flex items-center justify-between">
+                  <label htmlFor="family-event-date">{useLunar ? "Ngày âm lịch" : "Ngày dương lịch"}</label>
+                  <button type="button" className="min-h-8 text-xs font-semibold text-amber-800 underline"
+                    onClick={() => setUseLunar(!useLunar)}>{useLunar ? "Nhập ngày dương" : "Nhập ngày âm"}</button>
+                </div>
+                {useLunar ? <LunarPicker value={form.date} onChange={date => updateForm("date", date)} /> : <>
+                  <DateField className={cn(fieldClass, "w-full")} id="family-event-date" onChange={date => updateForm("date", date)} required value={form.date} />
+                  {form.date && <span className="text-xs font-normal text-slate-600">Âm lịch {lunarFullLabelFromDateKey(form.date)}</span>}
+                </>}
               </div>
               <div>
                 <div className="mb-1 flex items-center justify-between gap-2">

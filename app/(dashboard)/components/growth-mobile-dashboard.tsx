@@ -41,11 +41,11 @@ function subscribeViewport(notify: () => void) {
   return () => media.removeEventListener("change", notify);
 }
 
-export function ResponsiveGrowthDashboard({ defaultMember }: { defaultMember: GrowthMember }) {
+export function ResponsiveGrowthDashboard({ defaultMember, initialMonth }: { defaultMember: GrowthMember; initialMonth?: string }) {
   const mobile = useSyncExternalStore(subscribeViewport, mobileViewport, serverViewport);
   return mobile
-    ? <div className="md:hidden"><GrowthMobileDashboard member={defaultMember} /></div>
-    : <div className="hidden md:contents"><PersonalGrowthDashboard defaultMember={defaultMember} /></div>;
+    ? <div className="md:hidden"><GrowthMobileDashboard member={defaultMember} initialMonth={initialMonth} /></div>
+    : <div className="hidden md:contents"><PersonalGrowthDashboard defaultMember={defaultMember} initialMonth={initialMonth} /></div>;
 }
 
 function parseDate(date: string) { return new Date(`${date}T12:00:00`); }
@@ -91,12 +91,12 @@ function QuickAdd({ label, text, onText, onAdd }: { label: string; text: string;
   );
 }
 
-function GrowthMobileDashboard({ member }: { member: GrowthMember }) {
+function GrowthMobileDashboard({ member, initialMonth }: { member: GrowthMember; initialMonth?: string }) {
   const today = vietnamToday();
-  const [date, setDate] = useState(today);
+  const [date, setDate] = useState(initialMonth && !today.startsWith(initialMonth) ? initialMonth + "-01" : today);
   const [tab, setTab] = useState<Tab>("today");
   const [scope, setScope] = useState<PlanScope>("week");
-  const [calendarMonth, setCalendarMonth] = useState(today.slice(0, 7));
+  const [calendarMonth, setCalendarMonth] = useState(initialMonth ?? today.slice(0, 7));
   const [eventDate, setEventDate] = useState<string | null>(null);
   const [cache, setCache] = useState<Record<string, GrowthMonthResponse>>({});
   const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});

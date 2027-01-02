@@ -454,12 +454,12 @@ function pickInitialWeek(member: MemberGrowth, monthKey: string) {
   return mondays[0] ?? todayMonday;
 }
 
-export function PersonalGrowthDashboard({ defaultMember }: { defaultMember: FamilyMember }) {
+export function PersonalGrowthDashboard({ defaultMember, initialMonth }: { defaultMember: FamilyMember; initialMonth?: string }) {
   const [member] = useState<FamilyMember>(defaultMember);
   const [store, setStore] = useState<MemberGrowth>({ months: {}, events: [] });
-  const [selectedMonth, setSelectedMonth] = useState(() => vietnamCurrentMonth());
+  const [selectedMonth, setSelectedMonth] = useState(() => initialMonth ?? vietnamCurrentMonth());
   const [selectedWeekStart, setSelectedWeekStart] = useState(() => {
-    const month = vietnamCurrentMonth();
+    const month = initialMonth ?? vietnamCurrentMonth();
     const mondays = mondaysInMonth(month);
     const todayMonday = toDateKey(mondayOf(new Date()));
     return mondays.includes(todayMonday) ? todayMonday : mondays[0] ?? todayMonday;
@@ -617,7 +617,7 @@ export function PersonalGrowthDashboard({ defaultMember }: { defaultMember: Fami
     ? openDate
     : weeklyLog.find((d) => isToday(d.date))?.date ?? weeklyLog[0]?.date ?? null;
 
-  const allEvents = store.events ?? [];
+  const allEvents = useMemo(() => store.events ?? [], [store.events]);
   const todayKey = vietnamToday();
 
   const eventsByDate = useMemo(() => {
@@ -1254,7 +1254,7 @@ export function PersonalGrowthDashboard({ defaultMember }: { defaultMember: Fami
       <header className="rounded-lg border border-amber-100 bg-white p-5 shadow-sm">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <p className="text-sm font-semibold text-amber-700">Lịch & Sự kiện</p>
+            <p className="text-sm font-semibold text-amber-700">Phát triển bản thân</p>
             <h1 className="mt-2 text-3xl font-bold tracking-normal text-slate-950">Lịch hằng ngày</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
               Chọn tháng / tuần để theo dõi thói quen, nhật ký ngày và kế hoạch. Nhập / tích xong rồi bấm Lưu từng khối.

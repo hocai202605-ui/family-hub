@@ -30,7 +30,7 @@ function isChildActive(pathname: string, href: string) {
 }
 
 function hasActiveChild(pathname: string, item: NavItem) {
-  return Boolean(item.children?.some((child) => isChildActive(pathname, child.href) || isActive(pathname, child.href)));
+  return Boolean(item.children?.some((child) => isChildActive(pathname, child.href)));
 }
 
 function SidebarContent({
@@ -49,7 +49,7 @@ function SidebarContent({
   const autoExpanded = useMemo(() => {
     const keys = new Set<string>();
     for (const item of navItems) {
-      if (item.children?.length && (hasActiveChild(pathname, item) || isActive(pathname, item.href))) {
+      if (hasActiveChild(pathname, item)) {
         keys.add(item.menuKey);
       }
     }
@@ -76,7 +76,7 @@ function SidebarContent({
   }
 
   return (
-    <div className="flex h-full flex-col bg-white">
+    <div className={pathname === "/health" ? "flex h-full flex-col bg-[#FFF9EC]" : "flex h-full flex-col bg-white"}>
       <div className="border-b border-amber-100 px-5 py-5">
         <Link className="flex items-center gap-3" href="/expenses" onClick={onNavigate}>
           <span className="grid h-11 w-11 place-items-center rounded-lg bg-amber-100 text-amber-700">
@@ -92,8 +92,7 @@ function SidebarContent({
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
         {navItems.map((item) => {
           const hasChildren = Boolean(item.children && item.children.length > 0);
-          const childActive = hasActiveChild(pathname, item);
-          const active = isActive(pathname, item.href) || childActive;
+          const active = hasChildren ? hasActiveChild(pathname, item) : isActive(pathname, item.href);
           const expanded = hasChildren && expandedKeys.has(item.menuKey);
 
           return (

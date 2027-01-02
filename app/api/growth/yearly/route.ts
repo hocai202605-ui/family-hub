@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireAnyApiAccess } from "@/lib/auth";
+import { requireApiAccess } from "@/lib/auth";
 import { vietnamToday } from "@/lib/vietnam-date";
 import {
   daysInUtcMonth,
@@ -30,7 +30,7 @@ function logHasContent(params: {
  * Year-wide totals for the calendar yearly report.
  */
 export async function GET(request: NextRequest) {
-  const auth = await requireAnyApiAccess(request, ["calendar.yearly", "calendar", "calendar.events"]);
+  const auth = await requireApiAccess(request, "calendar.yearly");
   if ("response" in auth) return auth.response;
 
   try {
@@ -67,7 +67,7 @@ export async function GET(request: NextRequest) {
         orderBy: [{ month: "asc" }, { sortOrder: "asc" }, { createdAt: "asc" }],
       }),
       prisma.growthPlanItem.findMany({
-        where: { member, month: { gte: `${year}-01`, lte: `${year}-12` } },
+        where: { member, scope: "month", month: { gte: `${year}-01`, lte: `${year}-12` } },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
       }),
       prisma.growthDailyLog.findMany({
@@ -85,6 +85,7 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
+    const habitByName = new Map<string, { name: string; color: string; done: number; total: number }>();
     const months = Array.from({ length: 12 }, (_, index) => {
       const month = index + 1;
       const monthKey = `${year}-${String(month).padStart(2, "0")}`;
@@ -100,14 +101,22 @@ export async function GET(request: NextRequest) {
       const monthHabits = habits.filter((habit) => habit.month === monthKey);
       let habitDone = 0;
       for (const habit of monthHabits) {
+        let done = 0;
         for (const check of habit.checks) {
           if (!check.completed) continue;
           const checkDate = new Date(check.weekStart);
           checkDate.setUTCDate(checkDate.getUTCDate() + check.dayIndex);
-          if (formatDateKey(checkDate).startsWith(monthKey)) {
-            habitDone += 1;
+          if (checkDate.getUTCDate() <= countableDays && formatDateKey(checkDate).startsWith(monthKey)) {
+            done++;
           }
         }
+        habitDone += done;
+        const key = habit.name.trim().toLocaleLowerCase("vi");
+        const row = habitByName.get(key) ?? { name: habit.name.trim(), color: habit.color, done: 0, total: 0 };
+        row.done += done;
+        row.total += countableDays;
+        row.color = habit.color;
+        habitByName.set(key, row);
       }
 
       const monthLogs = dailyLogs.filter((log) => formatDateKey(log.date).startsWith(monthKey));
@@ -132,33 +141,6 @@ export async function GET(request: NextRequest) {
         planTotal: monthPlans.length,
       };
     });
-
-    const habitByName = new Map<string, { name: string; color: string; done: number; total: number }>();
-    for (const monthRow of months) {
-      const monthHabits = habits.filter((habit) => habit.month === monthRow.monthKey);
-      const daysPerHabit = monthHabits.length > 0 ? Math.round(monthRow.habitTotal / monthHabits.length) : 0;
-      for (const habit of monthHabits) {
-        let done = 0;
-        for (const check of habit.checks) {
-          if (!check.completed) continue;
-          const checkDate = new Date(check.weekStart);
-          checkDate.setUTCDate(checkDate.getUTCDate() + check.dayIndex);
-          if (formatDateKey(checkDate).startsWith(monthRow.monthKey)) {
-            done += 1;
-          }
-        }
-        const current = habitByName.get(habit.name) ?? {
-          name: habit.name,
-          color: habit.color,
-          done: 0,
-          total: 0,
-        };
-        current.done += done;
-        current.total += daysPerHabit;
-        current.color = habit.color;
-        habitByName.set(habit.name, current);
-      }
-    }
 
     const summary = months.reduce(
       (acc, row) => {

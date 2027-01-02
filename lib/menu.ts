@@ -64,15 +64,21 @@ export const navItems: NavItem[] = [
     ],
   },
   {
-    href: "/calendar",
-    label: "Lịch & Sự kiện",
-    description: "Sự kiện, thói quen và nhật ký",
+    href: "/calendar/events",
+    label: "Sự kiện gia đình",
+    description: "Lịch & Sự kiện",
     icon: "calendar",
+    menuKey: "calendar.events",
+  },
+  {
+    href: "/personal-growth",
+    label: "Phát triển bản thân",
+    description: "Thói quen, nhật ký và kế hoạch",
+    icon: "trendingUp",
     menuKey: "calendar",
     children: [
-      { href: "/calendar/events", label: "Sự kiện gia đình", description: "Lịch 12 tháng và danh mục sự kiện", icon: "flag", menuKey: "calendar.events" },
-      { href: "/calendar/yearly", label: "Báo cáo năm", description: "Thói quen, nhật ký và kế hoạch", icon: "barChart", menuKey: "calendar.yearly" },
-      { href: "/calendar", label: "Lịch hằng ngày", description: "Thói quen, nhật ký và lịch tháng", icon: "check", menuKey: "calendar" },
+      { href: "/personal-growth/yearly", label: "Báo cáo năm", description: "Thói quen, nhật ký và kế hoạch", icon: "barChart", menuKey: "calendar.yearly" },
+      { href: "/personal-growth", label: "Lịch hằng ngày", description: "Thói quen, nhật ký và lịch tháng", icon: "check", menuKey: "calendar" },
     ],
   },
   { href: "/goals", label: "Mục tiêu", description: "Kế hoạch dài hạn", icon: "target", menuKey: "goals" },
@@ -137,8 +143,8 @@ export function menuKeyForPath(pathname: string): MenuKey | null {
   if (pathname === "/income/yearly") return "income.yearly";
   if (pathname === "/investments") return "investments";
   if (pathname === "/investments/yearly") return "investments.yearly";
-  if (pathname === "/calendar") return "calendar";
-  if (pathname === "/calendar/yearly") return "calendar.yearly";
+  if (pathname === "/personal-growth" || pathname === "/calendar") return "calendar";
+  if (pathname === "/personal-growth/yearly" || pathname === "/calendar/yearly") return "calendar.yearly";
   if (pathname === "/calendar/events") return "calendar.events";
   if (pathname === "/goals") return "goals";
   if (pathname === "/health") return "health";

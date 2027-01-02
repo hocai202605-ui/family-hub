@@ -18,7 +18,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   }
 
   const existing = await prisma.growthPlanItem.findUnique({ where: { id: params.id } });
-  if (!existing) {
+  if (!existing || !["week", "month"].includes(existing.scope)) {
     return NextResponse.json({ error: "Plan item not found." }, { status: 404 });
   }
 
@@ -49,7 +49,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
   if ("response" in auth) return auth.response;
 
   const existing = await prisma.growthPlanItem.findUnique({ where: { id: params.id } });
-  if (!existing) {
+  if (!existing || !["week", "month"].includes(existing.scope)) {
     return NextResponse.json({ error: "Plan item not found." }, { status: 404 });
   }
 

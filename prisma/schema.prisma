@@ -408,3 +408,57 @@ model TravelDestination {
   @@index([provinceCode])
   @@map("travel_destinations")
 }
+
+model HealthProfile {
+  customHabits String[] @default([])
+  member      String   @id
+  blood       String   @default("")
+  allergies   String   @default("")
+  notes       String   @default("")
+  runGoal     Float    @default(40)
+  waterGoal   Float?
+  bedtime     String   @default("")
+  wakeTime    String   @default("")
+  createdBy   String
+  updatedBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("health_profiles")
+}
+
+model HealthDay {
+  habits        Json     @default("[]")
+  member        String
+  date          DateTime @db.Date
+  sports        String[] @default([])
+  runTenths     Int      @default(0)
+  waterQuarters Int      @default(0)
+  weight        Float?
+  sleepStart    String?
+  sleepEnd      String?
+  createdBy     String
+  updatedBy     String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@id([member, date])
+  @@map("health_days")
+}
+
+model HealthRecord {
+  id        String   @id @default(cuid())
+  member    String
+  date      DateTime @db.Date
+  kind      String
+  title     String
+  details   String   @default("")
+  status    String
+  createdBy String
+  updatedBy String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([member, date])
+  @@map("health_records")
+}

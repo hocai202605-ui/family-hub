@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
 
   const [planItems, dailyLogs, events] = await Promise.all([
     prisma.growthPlanItem.findMany({
-      where: { member, month },
+      where: { member, month, scope: { in: ["week", "month"] } },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     }),
     prisma.growthDailyLog.findMany({

@@ -1,5 +1,5 @@
 import { YearlyCalendarDashboard } from "../../components/yearly-calendar-dashboard";
-import { requirePageAccess } from "@/lib/auth";
+import { canAccessMenu, requirePageAccess } from "@/lib/auth";
 import { defaultMemberForAccount } from "@/lib/default-member";
 
 export default async function YearlyCalendarReportPage() {
@@ -9,5 +9,5 @@ export default async function YearlyCalendarReportPage() {
     "CK",
   );
 
-  return <YearlyCalendarDashboard defaultMember={defaultMember} />;
+  return <YearlyCalendarDashboard defaultMember={defaultMember} canOpenDaily={canAccessMenu(user, "calendar")} />;
 }

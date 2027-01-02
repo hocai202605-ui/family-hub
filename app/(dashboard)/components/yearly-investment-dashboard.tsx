@@ -36,7 +36,6 @@ function Report({ year }: { year: string }) {
   const [month, setMonth] = useState(0);
   const [investments, setInvestments] = useState<Investment[]>([]);
   const [targets, setTargets] = useState<TargetRow[]>([]);
-  const [revision, setRevision] = useState(0);
   const [status, setStatus] = useState("Đang tải báo cáo năm…");
 
   useEffect(() => {
@@ -60,7 +59,7 @@ function Report({ year }: { year: string }) {
     }
     void load();
     return () => controller.abort();
-  }, [year, revision]);
+  }, [year]);
 
   const { rows, actual, months, total, average } = useMemo(() => yearlyReport(investments), [investments]);
   const planned = targets.filter(row => row.targetValue > 0);
@@ -78,7 +77,12 @@ function Report({ year }: { year: string }) {
       </section>
       <section className="grid grid-cols-1 gap-3 xl:grid-cols-2">
         <CapitalChart {...{ year, months, average, month, setMonth }} />
-        <InvestmentYearTargets actuals={actual} onSaved={() => setRevision(n => n + 1)} targets={targets} year={year} />
+        <InvestmentYearTargets
+          actuals={actual}
+          targets={targets}
+          year={year}
+          onSaved={saved => setTargets(current => [...current.filter(row => row.type !== saved.type), saved])}
+        />
       </section>
       <InvestmentHistory {...{ rows, month, setMonth }} />
     </>

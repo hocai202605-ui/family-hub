@@ -49,32 +49,29 @@ export async function PUT(request: NextRequest) {
   const username = auditUsername(auth.user);
   const { year, items } = parsed.data;
 
-  await prisma.$transaction(
-    items.map((item) =>
-      prisma.investmentYearTarget.upsert({
-        where: { year_type: { year, type: item.type } },
-        create: {
-          year,
-          type: item.type,
-          targetValue: item.targetValue,
-          createdBy: username,
-          updatedBy: username,
-        },
-        update: {
-          targetValue: item.targetValue,
-          updatedBy: username,
-        },
-      }),
-    ),
-  );
-  const targetRows = await prisma.investmentYearTarget.findMany({ where: { year } });
+  const savedOnly = request.nextUrl.searchParams.get("return") === "saved";
+  const write = (item: (typeof items)[number]) =>
+    prisma.investmentYearTarget.upsert({
+      where: { year_type: { year, type: item.type } },
+      create: { year, ...item, createdBy: username, updatedBy: username },
+      update: { targetValue: item.targetValue, updatedBy: username },
+      select: { type: true, targetValue: true },
+    });
 
-  return NextResponse.json({
-    year,
-    targets: targetRows.map((row) => ({
-      type: row.type,
-      targetValue: row.targetValue,
-      unit: targetUnitForType(row.type as (typeof TARGET_ASSET_TYPES)[number]),
-    })),
-  });
+  try {
+    // A single upsert already commits atomically. Return its result directly to the editor.
+    const saved = items.length === 1 ? [await write(items[0])] : await prisma.$transaction(items.map(write));
+    const rows = savedOnly ? saved : await prisma.investmentYearTarget.findMany({ where: { year } });
+    return NextResponse.json({
+      year,
+      targets: rows.map(({ type, targetValue }) => ({ type, targetValue, unit: "VND" })),
+    });
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? String(error.code) : "";
+    console.error("Investment target save failed", /^P\d{4}$/.test(code) ? code : "unknown");
+    if (["P1001", "P1002", "P1017", "P2024"].includes(code)) {
+      return NextResponse.json({ error: "Kết nối dữ liệu bị gián đoạn. Vui lòng thử lưu lại." }, { status: 503 });
+    }
+    return NextResponse.json({ error: "Máy chủ chưa xác nhận được mục tiêu. Hãy tải lại để kiểm tra." }, { status: 500 });
+  }
 }

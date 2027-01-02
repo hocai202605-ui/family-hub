@@ -147,7 +147,7 @@ export function InvestmentYearTargets({
   year: string;
   actuals: Partial<Record<TargetAssetType, number>>;
   targets: TargetRow[];
-  onSaved: () => void;
+  onSaved: (target: TargetRow) => void;
 }) {
   const [editing, setEditing] = useState<TargetAssetType | null>(null);
   const [draft, setDraft] = useState("");
@@ -192,7 +192,7 @@ export function InvestmentYearTargets({
     setSaving(true);
     setError(null);
     try {
-      const response = await fetch("/api/investments/targets", {
+      const response = await fetch("/api/investments/targets?return=saved", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -200,13 +200,21 @@ export function InvestmentYearTargets({
           items: [{ type: editingRow.type, targetValue: parsed }],
         }),
       });
+      if (response.status === 401) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      if (response.status === 403) throw new Error("Bạn không có quyền sửa mục tiêu đầu tư.");
+      if (response.status === 400) throw new Error("Kiểm tra lại năm, loại tài sản và số tiền mục tiêu.");
+      const data = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error("Không lưu được mục tiêu.");
+        throw new Error(data?.error || `Không lưu được mục tiêu (HTTP ${response.status}).`);
       }
+      const saved = data?.targets?.find((row: TargetRow) => row.type === editingRow.type);
+      if (data?.year !== year || saved?.targetValue !== parsed) {
+        throw new Error("Chưa xác nhận được số tiền đã lưu. Vui lòng tải lại để kiểm tra.");
+      }
+      onSaved(saved);
       setEditing(null);
-      onSaved();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Không lưu được mục tiêu.");
+      setError(saveError instanceof TypeError ? "Mất kết nối với máy chủ. Vui lòng thử lại." : saveError instanceof Error ? saveError.message : "Không lưu được mục tiêu.");
     } finally {
       setSaving(false);
     }
@@ -292,6 +300,7 @@ export function InvestmentYearTargets({
                 </div>
                 <button
                   className="grid h-8 w-8 place-items-center rounded-md border border-slate-200 text-slate-600"
+                  disabled={saving}
                   onClick={() => setEditing(null)}
                   type="button"
                 >
@@ -304,6 +313,7 @@ export function InvestmentYearTargets({
                 </label>
                 <input
                   className="h-10 w-full rounded-md border border-slate-200 px-3 text-sm tabular-nums outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-100"
+                  disabled={saving}
                   id="target-value"
                   inputMode="numeric"
                   onChange={(event) => setDraft(formatVndInput(event.target.value))}
@@ -318,6 +328,7 @@ export function InvestmentYearTargets({
                 <div className="flex justify-end gap-2 pt-1">
                   <button
                     className="rounded-md border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700"
+                    disabled={saving}
                     onClick={() => setEditing(null)}
                     type="button"
                   >

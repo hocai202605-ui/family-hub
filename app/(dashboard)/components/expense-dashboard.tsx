@@ -2,7 +2,8 @@
 
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { vietnamCurrentMonth, vietnamNowDateTime, vietnamToday } from "@/lib/vietnam-date";
-import { expenseCategoryKey, expenseCategoryLabel } from "@/lib/expense-category-label";
+import { expenseCategoryKey, expenseCategoryOptions } from "@/lib/expense-category-label";
+import { ExpenseCategoryIcon, ExpenseCategoryPicker } from "./expense-category-picker";
 import { formatDisplayDateTime } from "@/lib/display-date";
 import { DateTimeField } from "./date-field";
 import { Icon, IconName } from "./icons";
@@ -454,6 +455,7 @@ function Dialog({
   onClose,
   icon,
   tone = "neutral",
+  transaction = false,
 }: {
   open: boolean;
   title: string;
@@ -462,6 +464,7 @@ function Dialog({
   onClose: () => void;
   icon?: IconName;
   tone?: "neutral" | "create" | "edit";
+  transaction?: boolean;
 }) {
   if (!open) {
     return null;
@@ -483,8 +486,9 @@ function Dialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 sm:items-center sm:px-4 sm:py-6" role="presentation">
-      <div aria-modal="true" className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-xl sm:rounded-lg" role="dialog">
-        <div className={cn("flex items-start justify-between gap-4 p-5", headerTone)}>
+      <div aria-label={title} aria-modal="true" className={cn("w-full overflow-y-auto overscroll-contain rounded-t-2xl border border-slate-200 bg-white shadow-xl sm:rounded-lg",
+        transaction ? "max-h-[96dvh] max-w-xl [scrollbar-width:thin] sm:max-h-[92dvh]" : "max-h-[90dvh] max-w-lg")} role="dialog">
+        <div className={cn("flex items-center justify-between gap-4", transaction ? "px-3 py-2 md:px-5" : "p-5", headerTone)}>
           <div className="flex min-w-0 items-start gap-3">
             {icon ? (
               <span className={cn("mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-lg", iconTone)}>
@@ -500,7 +504,7 @@ function Dialog({
             <Icon className="h-4 w-4" name="x" />
           </IconButton>
         </div>
-        <div className="p-5 pt-4">{children}</div>
+        <div className={transaction ? "px-3 pt-3 md:px-5" : "p-5 pt-4"}>{children}</div>
       </div>
     </div>
   );
@@ -629,14 +633,7 @@ export function ExpenseDashboard({
     setNotice({ type, message });
   }
 
-  const categoryMeta = useMemo(
-    () =>
-      categories.reduce<Record<string, CategoryMeta>>((meta, category) => {
-        meta[category.id] = category;
-        return meta;
-      }, {}),
-    [categories],
-  );
+  const { choices, byId: categoryMeta } = useMemo(() => expenseCategoryOptions(categories), [categories]);
 
   const getCategoryMeta = useCallback((category: Category) => {
     return categoryMeta[category] ?? {
@@ -660,7 +657,7 @@ export function ExpenseDashboard({
         const data = (await response.json()) as { categories: CategoryMeta[] };
 
         if (isActive && data.categories.length > 0) {
-          const nextCategories = ensureOthersCategory(data.categories.map((category) => ({ ...category, label: expenseCategoryLabel(category.label), icon: expenseCategoryKey(category.label) === "cafe & ăn vặt" ? "coffee" : category.icon })));
+          const nextCategories = ensureOthersCategory(data.categories);
           setCategories(nextCategories);
           setForm((current) => ({
             ...current,
@@ -763,14 +760,14 @@ export function ExpenseDashboard({
 
   const expenseByCategory = useMemo(
     () =>
-      categories
+      choices
         .map((category) => ({
           category: category.id,
-          amount: monthlyExpenses.filter((item) => item.category === category.id).reduce((sum, item) => sum + item.amount, 0),
+          amount: monthlyExpenses.filter((item) => getCategoryMeta(item.category).id === category.id).reduce((sum, item) => sum + item.amount, 0),
         }))
         .filter((item) => item.amount > 0)
         .sort((a, b) => b.amount - a.amount),
-    [categories, monthlyExpenses],
+    [choices, getCategoryMeta, monthlyExpenses],
   );
 
   useEffect(() => { setCreatorFilter(""); }, [selectedMonth]);
@@ -784,7 +781,7 @@ export function ExpenseDashboard({
     const normalizedQuery = query.trim().toLowerCase();
 
     return monthlyExpenses
-      .filter((item) => categoryFilter === "all" || item.category === categoryFilter)
+      .filter((item) => categoryFilter === "all" || getCategoryMeta(item.category).id === categoryFilter)
       .filter((item) => memberFilter === "all" || item.member === memberFilter)
       .filter((item) => !creatorFilter || creatorLabel(item.createdBy) === creatorFilter)
       .filter((item) => !dateFilter || isSelectedDate(item.date, dateFilter))
@@ -906,7 +903,7 @@ export function ExpenseDashboard({
 
   function openCreateDialog() {
     setEditingId(null);
-    setForm(createEmptyForm(defaultMember));
+    setForm({ ...createEmptyForm(defaultMember), category: categoryMeta.Food?.id ?? choices[0].id });
     setIsFormOpen(true);
   }
 
@@ -1030,6 +1027,10 @@ export function ExpenseDashboard({
     }
 
     const wasEditingCategory = Boolean(editingCategoryId);
+    if (categories.some(item => item.id !== editingCategoryId && expenseCategoryKey(item.label) === expenseCategoryKey(label))) {
+      setCategoryError("Tên danh mục này đã có. Vui lòng chọn tên khác.");
+      return;
+    }
     setIsSaving(true);
     setCategoryError(null);
 
@@ -1166,7 +1167,7 @@ export function ExpenseDashboard({
               />
               <select className={cn(inputClass(), "min-w-0 w-full")} onChange={(event) => setCategoryFilter(event.target.value as Category | "all")} value={categoryFilter}>
                 <option value="all">Tất cả danh mục</option>
-                {categories.map((category) => (
+                {choices.map((category) => (
                   <option key={category.id} value={category.id}>
                     {category.label}
                   </option>
@@ -1267,7 +1268,7 @@ export function ExpenseDashboard({
                       <td className="whitespace-nowrap px-4 py-2 font-medium text-slate-700">{dateLabel(expense.date)}</td>
                       <td className="px-4 py-2">
                         <Badge className={meta.badge}>
-                          <Icon className="h-3.5 w-3.5" name={meta.icon} />
+                          <ExpenseCategoryIcon className="h-3.5 w-3.5" label={meta.label} />
                           {meta.label}
                         </Badge>
                       </td>
@@ -1322,7 +1323,7 @@ export function ExpenseDashboard({
                   const member = memberMeta[expense.member];
                   return <div className="flex items-center gap-2 rounded-lg border border-slate-200 p-2" key={expense.id}>
                     <input aria-label={`Chọn chi tiêu ${expense.id}`} checked={selectedIds.includes(expense.id)} className="h-4 w-4 shrink-0" onChange={() => toggleSelectExpense(expense.id)} type="checkbox" />
-                    <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-lg", meta.badge)}><Icon className="h-4 w-4" name={meta.icon} /></span>
+                    <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-lg", meta.badge)}><ExpenseCategoryIcon className="h-4 w-4" label={meta.label} /></span>
                     <button className="min-w-0 flex-1 text-left" onClick={() => openEditDialog(expense)} type="button"><span className="block truncate text-sm font-semibold text-slate-900">{expense.note || meta.label}</span><span className={cn("mt-1 inline-flex rounded px-1.5 py-0.5 text-xs font-semibold", member.badge)}>{member.label}</span></button>
                     <div className="shrink-0 text-right"><p className="text-sm font-bold text-slate-900">-{currency(expense.amount)}</p><p className="text-xs text-slate-500">{expense.date.includes("T") ? expense.date.slice(11, 16) : "00:00"}</p></div>
                     <IconButton label="Xóa khoản chi" onClick={() => setPendingDelete(expense)} tone="danger"><Icon className="h-4 w-4" name="trash" /></IconButton>
@@ -1384,16 +1385,16 @@ export function ExpenseDashboard({
       </Dialog>
 
       <Dialog
-        description="Nhập số tiền, danh mục, người chi và ngày phát sinh."
+        transaction
         icon={editingId ? "edit" : "wallet"}
         onClose={closeFormDialog}
         open={isFormOpen}
         title={editingId ? "Sửa khoản chi" : "Thêm khoản chi"}
         tone={editingId ? "edit" : "create"}
       >
-        <form className="grid gap-4" onSubmit={handleSubmit}>
-          <fieldset className="grid gap-4 disabled:opacity-70" disabled={isSaving}>
-            <div className="rounded-lg border border-emerald-100 bg-emerald-50/50 p-3.5 shadow-sm shadow-emerald-100/40">
+        <form className="grid min-w-0 gap-2" onSubmit={handleSubmit}>
+          <fieldset className="grid min-w-0 gap-3 disabled:opacity-70" disabled={isSaving}>
+            <div className="rounded-lg border border-emerald-100 bg-emerald-50/50 p-2.5 shadow-sm shadow-emerald-100/40">
               <label className="grid gap-2 text-sm font-medium text-emerald-900" htmlFor="amount">
                 <span className="flex items-center gap-1.5">
                   <Icon className="h-4 w-4 text-emerald-600" name="banknote" />
@@ -1428,7 +1429,7 @@ export function ExpenseDashboard({
 
             <div className="grid gap-2">
               <span className="text-sm font-medium text-slate-700">Người chi</span>
-              <div aria-label="Người chi" className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup">
+              <div aria-label="Người chi" className="grid grid-cols-4 gap-2" role="radiogroup">
                 {familyMembers.map((member) => {
                   const meta = memberMeta[member];
                   const selected = form.member === member;
@@ -1438,9 +1439,9 @@ export function ExpenseDashboard({
                     <button
                       aria-checked={selected}
                       className={cn(
-                        "inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-sm font-bold transition focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-1",
+                        "inline-flex h-10 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-0.5 text-xs font-semibold md:gap-2 md:text-sm transition focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-1",
                         meta.badge,
-                        selected ? "ring-2 ring-slate-900/15 ring-offset-1" : "opacity-80 hover:opacity-100",
+                        selected ? "ring-2 ring-current ring-inset" : "opacity-80 hover:opacity-100",
                       )}
                       disabled={isSaving}
                       key={member}
@@ -1456,47 +1457,42 @@ export function ExpenseDashboard({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4">
-              <div className="grid gap-2 text-sm font-medium text-slate-700">
-                <span className="flex h-5 items-center gap-2">
-                  Danh mục
-                  <Badge className={cn("normal-case", getCategoryMeta(form.category).badge)}>
-                    <Icon className="h-3 w-3" name={getCategoryMeta(form.category).icon} />
-                    {getCategoryMeta(form.category).label}
-                  </Badge>
-                </span>
-                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Danh mục">
-                  {categories.map((category) => <button aria-checked={form.category === category.id} className={cn("inline-flex items-center gap-1.5 rounded-md px-2 py-2 text-xs font-semibold ring-1 ring-inset", category.badge, form.category === category.id && "ring-2 ring-slate-800")} key={category.id} onClick={() => setForm((current) => ({ ...current, category: category.id }))} role="radio" type="button"><Icon className="h-4 w-4" name={category.icon} />{category.label}</button>)}
-                  {canManageCategories ? (
-                    <IconButton label="Sửa danh mục" onClick={openCategoryDialog}>
-                      <Icon className="h-4 w-4" name="edit" />
-                    </IconButton>
-                  ) : null}
-                </div>
-              </div>
+            <ExpenseCategoryPicker
+              categories={choices}
+              selected={getCategoryMeta(form.category)}
+              onSelect={category => setForm(current => ({ ...current, category }))}
+              onManage={canManageCategories ? openCategoryDialog : undefined}
+            />
 
-              <div className="grid gap-2 text-sm font-medium text-slate-700">
-                <span className="flex h-5 items-center">Ngày phát sinh</span>
+            <div className="grid min-w-0 items-start gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+              <div className="grid min-w-0 gap-2 text-sm font-medium text-slate-700">
+                <label htmlFor="date">Ngày phát sinh</label>
                 <DateTimeField
                   className={cn(inputClass(), "w-full min-w-0")}
                   id="date"
-                  onChange={(next) => setForm((current) => ({ ...current, date: next }))}
+                  onChange={next => setForm(current => ({ ...current, date: next }))}
                   required
                   value={form.date}
                 />
               </div>
+              <div className="min-w-0 space-y-1.5">
+                <Field id="note" label="Ghi chú">
+                  <input
+                    className={cn(inputClass(), "min-w-0")}
+                    id="note"
+                    onChange={(event) => setForm((current) => ({ ...current, note: event.target.value }))}
+                    placeholder="Ví dụ: Siêu thị, tiền điện..."
+                    value={form.note}
+                  />
+                </Field>
+                <div className="flex flex-wrap gap-1.5">
+                  {["Ăn sáng", "Cafe", "Đi chợ", "Đổ xăng"].map(note => (
+                    <button className="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
+                      key={note} onClick={() => setForm(current => ({ ...current, note }))} type="button">{note}</button>
+                  ))}
+                </div>
+              </div>
             </div>
-
-            <Field id="note" label="Ghi chú">
-              <input
-                className={inputClass()}
-                id="note"
-                onChange={(event) => setForm((current) => ({ ...current, note: event.target.value }))}
-                placeholder="Ví dụ: Siêu thị, tiền điện..."
-                value={form.note}
-              />
-            </Field>
-            <div className="flex flex-wrap gap-1.5">{["Ăn sáng", "Cafe", "Đi chợ", "Đổ xăng"].map((note) => <button className="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700" key={note} onClick={() => setForm((current) => ({ ...current, note }))} type="button">{note}</button>)}</div>
           </fieldset>
 
           {form.amount && Number(form.amount) > 0 ? (
@@ -1507,19 +1503,19 @@ export function ExpenseDashboard({
                 <span className={cn("h-1.5 w-1.5 rounded-full", memberMeta[form.member].dot)} />
                 {memberMeta[form.member].role}
               </Badge>
-              <Badge className={getCategoryMeta(form.category).badge}>
-                <Icon className="h-3.5 w-3.5" name={getCategoryMeta(form.category).icon} />
+              <Badge className={cn("min-w-0 max-w-full [overflow-wrap:anywhere]", getCategoryMeta(form.category).badge)}>
+                <ExpenseCategoryIcon className="h-3.5 w-3.5 shrink-0" label={getCategoryMeta(form.category).label} />
                 {getCategoryMeta(form.category).label}
               </Badge>
             </div>
           ) : null}
 
-          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <Button className="w-full sm:w-fit" disabled={isSaving} onClick={closeFormDialog} variant="secondary">
+          <div className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t bg-white pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <Button className="shrink-0" disabled={isSaving} onClick={closeFormDialog} variant="secondary">
               Hủy
             </Button>
             <Button className="w-full bg-emerald-600 text-white hover:bg-emerald-700 sm:w-fit" disabled={isSaving} type="submit">
-              {isSaving ? "Đang lưu..." : editingId ? "Lưu thay đổi" : "Thêm khoản chi"}
+              {isSaving ? "Đang lưu..." : editingId ? "Lưu thay đổi" : "Lưu chi tiêu"}
             </Button>
           </div>
         </form>
@@ -1563,11 +1559,11 @@ export function ExpenseDashboard({
           </form>
 
           <div className="mt-5 max-h-64 space-y-2 overflow-y-auto">
-            {categories.map((category) => (
+            {choices.map((category) => (
               <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3" key={category.id}>
                 <div className="flex items-center gap-2">
-                  <span className="h-3 w-3 rounded-sm" style={{ backgroundColor: category.chart }} />
-                  <span className="text-sm font-semibold text-slate-800">{category.label}</span>
+                  <ExpenseCategoryIcon className="size-4 shrink-0 text-slate-600" label={category.label} />
+                  <span className="text-sm font-semibold text-slate-800 [overflow-wrap:anywhere]">{category.label}</span>
                 </div>
                 <IconButton label={`Sửa ${category.label}`} onClick={() => startEditCategory(category)}>
                   <Icon className="h-4 w-4" name="edit" />

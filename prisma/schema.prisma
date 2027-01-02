@@ -462,3 +462,25 @@ model HealthRecord {
   @@index([member, date])
   @@map("health_records")
 }
+
+model TravelTrip {
+  id        String   @id @default(cuid())
+  title     String
+  start     DateTime @db.Date
+  end       DateTime @db.Date
+  status    String
+  budget    BigInt
+  members   String[]
+  days      Json
+  checklist Json
+  costs     Json     @default("[]")
+  journal   String   @default("")
+  revision  Int      @default(0)
+  createdBy String
+  updatedBy String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([start])
+  @@map("travel_trips")
+}

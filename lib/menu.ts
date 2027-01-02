@@ -86,13 +86,13 @@ export const navItems: NavItem[] = [
   { href: "/parenting", label: "Nuôi dạy con", description: "Học tập và nề nếp", icon: "leaf", menuKey: "parenting" },
   {
     href: "/travel",
-    label: "Du lịch",
+    label: "Du lịch gia đình",
     description: "Bản đồ và chuyến đi",
     icon: "plane",
     menuKey: "travel.overview",
     children: [
+      { href: "/travel/details", label: "Danh sách chuyến đi", description: "Chuyến đi và ngân sách", icon: "flag", menuKey: "travel.details" },
       { href: "/travel", label: "Bản đồ", description: "Tỉnh đã đi và cắm cờ", icon: "map", menuKey: "travel.overview" },
-      { href: "/travel/details", label: "Chi tiết", description: "Chuyến đi và ngân sách", icon: "flag", menuKey: "travel.details" },
     ],
   },
   { href: "/admin/users", label: "Người dùng", description: "Tài khoản và phân quyền", icon: "users", menuKey: "admin.users", adminOnly: true },

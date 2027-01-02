@@ -76,7 +76,7 @@ function SidebarContent({
   }
 
   return (
-    <div className={pathname === "/health" ? "flex h-full flex-col bg-[#FFF9EC]" : "flex h-full flex-col bg-white"}>
+    <div className={pathname === "/health" || pathname === "/travel/details" ? "flex h-full flex-col bg-[#FFF9EC]" : "flex h-full flex-col bg-white"}>
       <div className="border-b border-amber-100 px-5 py-5">
         <Link className="flex items-center gap-3" href="/expenses" onClick={onNavigate}>
           <span className="grid h-11 w-11 place-items-center rounded-lg bg-amber-100 text-amber-700">

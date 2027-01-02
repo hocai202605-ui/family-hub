@@ -3,15 +3,7 @@
 import { FormEvent, useMemo, useState } from "react";
 import { Icon, type IconName } from "./icons";
 
-export type TargetAssetType =
-  | "GOLD"
-  | "STOCK"
-  | "SAVING"
-  | "REAL_ESTATE"
-  | "CRYPTO"
-  | "OTHER"
-  | "FUND_DCDS"
-  | "FUND_ETF_VN30";
+import { assets, assetKeys, money, type AssetKey as TargetAssetType } from "@/lib/yearly-investment";
 
 export type TargetUnit = "VND";
 
@@ -21,97 +13,56 @@ export type TargetRow = {
   unit: TargetUnit;
 };
 
-type InvestmentRow = {
-  type: string;
-  quantity: number;
-  purchasePrice: number;
-};
-
-const TARGET_ORDER: TargetAssetType[] = [
-  "SAVING",
-  "GOLD",
-  "FUND_DCDS",
-  "FUND_ETF_VN30",
-  "STOCK",
-  "CRYPTO",
-  "REAL_ESTATE",
-  "OTHER",
-];
-
 const TYPE_META: Record<
   TargetAssetType,
-  { label: string; short: string; icon: IconName; card: string; iconWrap: string; bar: string; track: string }
+  { icon: IconName; card: string; iconWrap: string; track: string }
 > = {
   SAVING: {
-    label: "Sổ tiết kiệm",
-    short: "TK",
     icon: "wallet",
     card: "border-emerald-200/80 bg-emerald-50/70 hover:border-emerald-300",
     iconWrap: "bg-emerald-50 text-emerald-600",
-    bar: "bg-emerald-500",
     track: "bg-emerald-100/80",
   },
   GOLD: {
-    label: "Vàng",
-    short: "Vàng",
     icon: "sparkles",
     card: "border-amber-200/80 bg-amber-50/70 hover:border-amber-300",
     iconWrap: "bg-amber-50 text-amber-600",
-    bar: "bg-amber-500",
     track: "bg-amber-100/80",
   },
   FUND_DCDS: {
-    label: "CCQ CP DCDS",
-    short: "DCDS",
     icon: "briefcase",
     card: "border-indigo-200/80 bg-indigo-50/70 hover:border-indigo-300",
     iconWrap: "bg-indigo-50 text-indigo-600",
-    bar: "bg-indigo-500",
     track: "bg-indigo-100/80",
   },
   FUND_ETF_VN30: {
-    label: "CCQ ETF VN30",
-    short: "ETF",
     icon: "barChart",
     card: "border-teal-200/80 bg-teal-50/70 hover:border-teal-300",
     iconWrap: "bg-teal-50 text-teal-600",
-    bar: "bg-teal-500",
     track: "bg-teal-100/80",
   },
   STOCK: {
-    label: "Chứng khoán",
-    short: "CK",
     icon: "trendingUp",
     card: "border-blue-200/80 bg-blue-50/70 hover:border-blue-300",
     iconWrap: "bg-blue-50 text-blue-600",
-    bar: "bg-blue-500",
     track: "bg-blue-100/80",
   },
   REAL_ESTATE: {
-    label: "Bất động sản",
-    short: "BĐS",
     icon: "home",
     card: "border-orange-200/80 bg-orange-50/70 hover:border-orange-300",
     iconWrap: "bg-orange-50 text-orange-600",
-    bar: "bg-orange-500",
     track: "bg-orange-100/80",
   },
   CRYPTO: {
-    label: "Crypto",
-    short: "Crypto",
     icon: "bitcoin",
-    card: "border-violet-200/80 bg-violet-50/70 hover:border-violet-300",
-    iconWrap: "bg-violet-50 text-violet-600",
-    bar: "bg-violet-500",
-    track: "bg-violet-100/80",
+    card: "border-purple-200/80 bg-purple-50/70 hover:border-purple-300",
+    iconWrap: "bg-purple-50 text-purple-600",
+    track: "bg-purple-100/80",
   },
   OTHER: {
-    label: "Khác",
-    short: "Khác",
     icon: "target",
     card: "border-slate-200 bg-slate-50/80 hover:border-slate-300",
     iconWrap: "bg-slate-100 text-slate-600",
-    bar: "bg-slate-500",
     track: "bg-slate-200",
   },
 };
@@ -153,24 +104,19 @@ function remainingText(actual: number, target: number) {
 
 function progressStatus(actual: number, target: number, pct: number | null) {
   if (target <= 0) {
-    return { text: "Chưa đặt mục tiêu", className: "text-xs text-zinc-400", over: false };
+    return { text: "Chưa đặt mục tiêu", className: "text-xs text-zinc-400" };
   }
-  if (actual <= 0) {
-    return { text: "Chưa phát sinh", className: "text-xs text-zinc-400", over: false };
+  if (actual === 0) {
+    return { text: "Chưa phát sinh", className: "text-xs text-zinc-400" };
   }
   const { leftover, over } = remainingText(actual, target);
   if (actual >= target) {
-    return { text: actual > target ? `Vượt mục tiêu (+${over})` : "Đã đạt mục tiêu", className: "text-xs font-medium text-emerald-700", over: true };
+    return { text: actual > target ? `Vượt mục tiêu (+${over})` : "Đã đạt mục tiêu", className: "text-xs font-medium text-emerald-700" };
   }
   if (pct != null && pct >= 80) {
-    return { text: `Sắp đạt (${pct}%) · Còn ${leftover}`, className: "text-xs font-medium text-amber-600", over: false };
+    return { text: `Sắp đạt (${pct}%) · Còn ${leftover}`, className: "text-xs font-medium text-amber-600" };
   }
-  return { text: `Đã được ${pct}% · Còn lại ${leftover}`, className: "text-xs text-zinc-500", over: false };
-}
-
-export function actualForType(investments: InvestmentRow[], type: TargetAssetType) {
-  const rows = investments.filter((item) => item.type === type);
-  return rows.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.purchasePrice) || 0), 0);
+  return { text: `Đã được ${pct}% · Còn lại ${leftover}`, className: "text-xs text-zinc-500" };
 }
 
 function parseTargetInput(text: string) {
@@ -194,12 +140,12 @@ function parseTargetInput(text: string) {
 
 export function InvestmentYearTargets({
   year,
-  investments,
+  actuals,
   targets,
   onSaved,
 }: {
   year: string;
-  investments: InvestmentRow[];
+  actuals: Partial<Record<TargetAssetType, number>>;
   targets: TargetRow[];
   onSaved: () => void;
 }) {
@@ -211,16 +157,16 @@ export function InvestmentYearTargets({
 
   const byType = useMemo(() => {
     const map = new Map(targets.map((row) => [row.type, row]));
-    return TARGET_ORDER.map((type) => {
-      const meta = TYPE_META[type];
+    return assetKeys.map((type) => {
+      const meta = { ...TYPE_META[type], ...assets[type] };
       const stored = map.get(type);
       const unit: TargetUnit = "VND";
       const targetValue = stored?.targetValue ?? 0;
-      const actual = actualForType(investments, type);
+      const actual = actuals[type] ?? 0;
       const pct = targetValue > 0 ? Math.round((actual / targetValue) * 1000) / 10 : null;
       return { type, unit, targetValue, actual, pct, meta };
     });
-  }, [targets, investments]);
+  }, [targets, actuals]);
 
   const editingRow = byType.find((row) => row.type === editing) ?? null;
 
@@ -267,19 +213,19 @@ export function InvestmentYearTargets({
   }
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-sm">
+    <div className="flex h-full min-w-0 flex-col rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-sm">
       <div className="mb-2.5">
         <h2 className="font-semibold text-slate-950">Mục tiêu đầu tư năm {year}</h2>
-        <p className="mt-0.5 text-xs text-slate-500">Thực tế / mục tiêu năm theo số tiền. Bấm bút chì để sửa.</p>
+        <p className="mt-0.5 text-xs text-slate-500">Tiết kiệm gồm vốn tự có và thưởng, lãi đã nhận, trừ lãi thấu chi đã trả.</p>
       </div>
 
-      <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
+      <div className="grid flex-1 grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-2">
         {byType.map((row) => {
-          const ratio = row.targetValue > 0 ? row.actual / row.targetValue : row.actual > 0 ? 2 : 0;
+          const ratio = row.targetValue > 0 ? row.actual / row.targetValue : 0;
           const status = progressStatus(row.actual, row.targetValue, row.pct);
           return (
             <div
-              className={cn("rounded-xl border px-2.5 py-2 transition-all duration-200 hover:shadow-md", row.meta.card)}
+              className={cn("rounded-xl border px-2.5 py-2 transition-all duration-200 hover:shadow-md", row.targetValue ? row.meta.card : "border-slate-100 bg-slate-50/60")}
               key={row.type}
             >
               <div className="relative pr-7">
@@ -292,14 +238,14 @@ export function InvestmentYearTargets({
                   <Icon className="h-3.5 w-3.5" name="edit" />
                 </button>
                 <div className="flex items-center gap-2">
-                  <span className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-md", row.meta.iconWrap)}>
+                  <span className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-md", row.targetValue ? row.meta.iconWrap : "bg-slate-100 text-slate-400")}>
                     <Icon className="h-3.5 w-3.5" name={row.meta.icon} />
                   </span>
                   <p className="text-[13px] font-semibold leading-tight text-zinc-900">{row.meta.label}</p>
                 </div>
               </div>
 
-              <p className="mt-1.5 tabular-nums">
+              <p className="mt-1.5 tabular-nums" title={money(row.actual)}>
                 <span className="text-base font-bold text-zinc-900">{formatActual(row.actual)}</span>
                 <span className="text-xs font-medium text-zinc-400">
                   {" "}
@@ -317,13 +263,10 @@ export function InvestmentYearTargets({
                 ) : null}
               </p>
 
-              <div className={cn("mt-1.5 h-1.5 overflow-hidden rounded-full", row.meta.track)}>
+              <div className={cn("mt-1.5 h-1.5 overflow-hidden rounded-full", row.targetValue ? row.meta.track : "bg-slate-100")}>
                 <div
-                  className={cn(
-                    "h-full rounded-full transition-all duration-500",
-                    status.over ? "bg-emerald-500" : row.meta.bar,
-                  )}
-                  style={{ width: `${Math.min(Math.max(ratio * 100, 0), 100)}%` }}
+                  className="h-full rounded-full transition-all duration-500"
+                  style={{ backgroundColor: row.meta.color, width: `${Math.min(Math.max(ratio * 100, 0), 100)}%` }}
                 />
               </div>
               <p className={cn("mt-1", status.className)}>{status.text}</p>

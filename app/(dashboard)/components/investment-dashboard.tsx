@@ -955,7 +955,8 @@ export function InvestmentDashboard() {
   // ─── Derived data ─────────────────────────────────────────────────────────
 
   const today = vietnamToday();
-  const overviewInvestments = useMemo(() => investments.filter((item) => item.date <= today), [investments, today]);
+  const futureCount = investments.filter(item => item.date > today &&
+    (activeTab === "overview" || TAB_ASSET_MAP[activeTab].includes(item.type))).length;
   const [prices, setPrices] = useState<MonthEndPrices>({});
   const [loadingPrices, setLoadingPrices] = useState(true);
   const [priceAttempt, setPriceAttempt] = useState(0);
@@ -978,7 +979,7 @@ export function InvestmentDashboard() {
     void loadPrices();
     return () => controller.abort();
   }, [activeTab, investments, today, priceAttempt]);
-  const overviewHistory = useMemo(() => buildInvestmentMonthlyHistory(overviewInvestments, today, prices), [overviewInvestments, today, prices]);
+  const overviewHistory = useMemo(() => buildInvestmentMonthlyHistory(investments, today, prices, "portfolio"), [investments, today, prices]);
 
   /** Count items per tab for the badge */
   const tabCounts = useMemo(() => {
@@ -1021,11 +1022,11 @@ export function InvestmentDashboard() {
   }, [tabInvestments]);
 
   const overviewGroups = useMemo(() => TAB_KEYS.filter((key): key is Exclude<TabKey, "overview"> => key !== "overview").map((key) => {
-    const items = overviewInvestments.filter((item) => TAB_ASSET_MAP[key].includes(item.type) || (key === "other" && item.type === "REAL_ESTATE"));
+    const items = investments.filter((item) => TAB_ASSET_MAP[key].includes(item.type) || (key === "other" && item.type === "REAL_ESTATE"));
     const cost = items.reduce((sum, item) => sum + overviewInvestmentCost(item), 0);
     const value = items.reduce((sum, item) => sum + assetPresentValue(item), 0);
     return { key, count: items.length, cost, value, pnl: value - cost };
-  }).filter((group) => group.count > 0), [overviewInvestments]);
+  }).filter((group) => group.count > 0), [investments]);
 
   const marketPriceNames = useMemo(() => {
     if (activeTab !== "stock" && activeTab !== "gold") return [];
@@ -2162,7 +2163,6 @@ export function InvestmentDashboard() {
         key={activeTab}
         incomeOnly={activeTab === "other"}
         items={investments.filter((item) => TAB_ASSET_MAP[activeTab].includes(item.type))}
-        today={today}
         error={error}
         onCreate={openCreateDialog}
         onCashFlow={() => {
@@ -2201,7 +2201,7 @@ export function InvestmentDashboard() {
           </Card>
           <Card className="min-w-0 p-3 sm:p-4">
             <h2 className="mb-3 text-base font-bold text-slate-950 lg:text-lg">Phân bổ tài sản</h2>
-            <OverviewAllocation investments={overviewInvestments} totalAssets={current.assets!} onNavigate={navigateToAsset} />
+            <OverviewAllocation investments={investments} totalAssets={current.assets!} onNavigate={navigateToAsset} />
           </Card>
         </div>
         <Card className="p-4">
@@ -2431,6 +2431,11 @@ export function InvestmentDashboard() {
       </div>
 
       {/* Tab content */}
+      {futureCount > 0 && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          Tổng hợp theo dữ liệu đã lưu, gồm {futureCount} khoản có ngày sau {formatDisplayDate(today)}.
+        </p>
+      )}
       {renderTabContent()}
 
       {priceDialog && <div className="fixed inset-0 z-50 flex items-end bg-slate-950/40 sm:items-center sm:justify-center sm:p-4" role="presentation">

@@ -79,7 +79,6 @@ function SavingsSummary({ items }: { items: Investment[] }) {
 type Props = {
   items: Investment[];
   incomeOnly: boolean;
-  today: string;
   error: string | null;
   onCreate: () => void;
   onCashFlow: () => void;
@@ -153,18 +152,17 @@ function EntryList({ title, items, books, incomeOnly, onEdit, onDelete }: Pick<P
   );
 }
 
-export function SavingsPanel({ items, today, incomeOnly, error, onCreate, onCashFlow, onEdit, onDelete }: Props) {
+export function SavingsPanel({ items, incomeOnly, error, onCreate, onCashFlow, onEdit, onDelete }: Props) {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const search = query.trim().toLocaleLowerCase("vi");
   const visible = items.filter((item) => (filter === "all" || category(item) === filter) &&
     [item.name, item.note].some((text) => text.toLocaleLowerCase("vi").includes(search)))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-  const current = items.filter((item) => item.date <= today);
   const actions = { onEdit, onDelete, incomeOnly };
   return (
     <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-12">
-      {!incomeOnly && <SavingsSummary items={current} />}
+      {!incomeOnly && <SavingsSummary items={items} />}
       <div className={"grid min-w-0 gap-3 md:row-start-1 " + (incomeOnly ? "md:col-span-12" : "md:col-span-8")}>
         <div className={card + " space-y-3 p-3"}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -174,7 +172,7 @@ export function SavingsPanel({ items, today, incomeOnly, error, onCreate, onCash
               <button type="button" className={button + " bg-emerald-700 text-white hover:bg-emerald-800"} onClick={onCreate}>{incomeOnly ? "+ Thêm thu nhập" : "+ Thêm Tiết kiệm"}</button>
             </div>
           </div>
-          {incomeOnly && <p className="text-sm">Tổng thu nhập khác <strong>{money(current.reduce((sum, item) => sum + assetPresentValue(item), 0))}</strong></p>}
+          {incomeOnly && <p className="text-sm">Tổng thu nhập khác <strong>{money(items.reduce((sum, item) => sum + assetPresentValue(item), 0))}</strong></p>}
           <input type="search" aria-label="Tìm theo tên hoặc ghi chú" placeholder={incomeOnly ? "Tìm khoản thu, ghi chú…" : "Tìm tên sổ, khoản hoặc ghi chú…"} value={query} onChange={(event) => setQuery(event.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
           {!incomeOnly && <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] md:flex-wrap [&::-webkit-scrollbar]:hidden">
             {Object.entries(filters).map(([key, label]) => (

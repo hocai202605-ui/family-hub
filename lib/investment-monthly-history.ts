@@ -31,9 +31,13 @@ function monthIndex(date: string) {
   return year * 12 + month - 1;
 }
 
-export function buildInvestmentMonthlyHistory(investments: DatedInvestment[], today: string, prices: MonthEndPrices = {}): InvestmentMonth[] {
-  const dated = investments
-    .filter((item) => item.date <= today)
+export function buildInvestmentMonthlyHistory(
+  investments: DatedInvestment[],
+  today: string,
+  prices: MonthEndPrices = {},
+  currentPeriod: "asOfDate" | "portfolio" = "asOfDate",
+): InvestmentMonth[] {
+  const dated = [...investments]
     .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
   const currentMonth = monthIndex(today);
   // Include prior empty months so the fixed ranges always contain calendar months.
@@ -49,7 +53,9 @@ export function buildInvestmentMonthlyHistory(investments: DatedInvestment[], to
     const isCurrent = month === currentMonth;
     const cutoff = isCurrent ? today : new Date(Date.UTC(Math.floor(month / 12), month % 12 + 1, 0)).toISOString().slice(0, 10);
 
-    while (index < dated.length && dated[index].date <= cutoff) {
+    // The live portfolio reflects all saved entries. Closed months always respect their own cutoff.
+    const live = isCurrent && currentPeriod === "portfolio";
+    while (index < dated.length && (live || dated[index].date <= cutoff)) {
       const item = dated[index++];
       capital += overviewInvestmentCost(item);
       const key = marketKey(item);

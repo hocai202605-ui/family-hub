@@ -23,6 +23,50 @@ const investment = (id, type, date, purchasePrice, fields = {}) => ({
   id, type, name: type, date, quantity: 1, purchasePrice, currentPrice: purchasePrice, ...fields,
 });
 
+test("saved deposits reconcile with the live overview without changing closed months", () => {
+  const rows = [
+    investment(1, "SAVING", "2027-01-05", 200_000_000, { sourceType: "saving", interestRate: 9.1, term: "14" }),
+    investment(2, "SAVING", "2026-09-06", 50_000_000, { sourceType: "saving", interestRate: 9.4, term: "12" }),
+    investment(3, "SAVING", "2026-07-05", 200_000_000, { sourceType: "overdraft", interestRate: 8.9, term: "6" }),
+    investment(4, "SAVING", "2026-07-04", 50_000_000, { sourceType: "overdraft", interestRate: 8.9, term: "12" }),
+    investment(5, "CAKE_BONUS", "2026-12-08", 0, { currentPrice: 2_220_000 }),
+    investment(6, "OVERDRAFT_REPAY", "2026-12-08", 5_415_933),
+  ];
+  const live = buildInvestmentMonthlyHistory(rows, "2027-01-02", {}, "portfolio");
+  assert.equal(live.at(-2).assets, 46_804_067);
+  assert.equal(live.at(-1).capital, 250_000_000);
+  assert.equal(live.at(-1).assets, 246_804_067);
+  assert.equal(buildInvestmentMonthlyHistory(rows, "2027-01-05", {}, "portfolio").at(-1).assets, 246_804_067);
+  assert.equal(buildInvestmentMonthlyHistory(rows, "2027-01-02").at(-1).assets, 46_804_067);
+
+  const React = require("react");
+  const file = resolve(__dirname, "../app/(dashboard)/components/savings-panel.tsx");
+  const { outputText } = ts.transpileModule(readFileSync(file, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
+  });
+  const dependencies = {
+    "@/lib/display-date": load("display-date"),
+    "@/lib/investment-value": load("investment-value"),
+    "@/lib/investment-monthly-history": { savingMaturityDate },
+    "./icons": { Icon: () => null },
+  };
+  const panel = {};
+  runInNewContext(outputText, { exports: panel, require: key => dependencies[key] ?? require(key) });
+  const render = (items, incomeOnly = false) => require("react-dom/server").renderToStaticMarkup(
+    React.createElement(panel.SavingsPanel, { items, incomeOnly, today: "2027-01-02" }),
+  );
+  const summary = render(rows).split("</aside>")[0];
+  for (const amount of ["250.000.000", "246.804.067", "39.283.333", "-3.195.933"]) {
+    assert.ok(summary.includes(amount), amount);
+  }
+  const extra = investment(7, "COMMISSION", "2027-01-05", 0, { currentPrice: 500_000 });
+  const stock = investment(8, "STOCK", "2027-01-07", 100_000, { currentPrice: 110_000 });
+  assert.ok(render([extra], true).split("</strong>")[0].includes("500.000"));
+  const overview = buildInvestmentMonthlyHistory([...rows, extra, stock], "2027-01-02", {}, "portfolio");
+  assert.equal(overview.at(-1).assets, 247_414_067);
+  assert.equal(overview.at(-2).assets, 46_804_067);
+});
+
 test("monthly history carries positions forward, observes dated prices and excludes future lots", () => {
   const history = buildInvestmentMonthlyHistory([
     investment(4, "LOAN", "2026-12-31", 50),

@@ -171,7 +171,7 @@ export function MonthlyAssetHistory({ history, firstMonth, loading, onRetry }: {
       <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div>
           <h2 className="text-base font-bold text-slate-950 lg:text-lg">Biến động tài sản theo {period}</h2>
-          <p className="mt-1 text-xs text-slate-600">{quarterly ? "Số dư cuối từng quý từ Q1/2025. Quý hiện tại tính đến hôm nay." : "So sánh Vốn đầu tư gốc vs Giá trị tài sản hiện tại qua từng tháng"}</p>
+          <p className="mt-1 text-xs text-slate-600">{quarterly ? "Số dư cuối từng quý từ Q1/2025. Quý hiện tại tính theo danh mục đã lưu." : "So sánh vốn đầu tư gốc và giá trị tài sản qua từng tháng"}</p>
         </div>
         <div aria-label="Khoảng thời gian" className="ml-auto inline-flex rounded-lg bg-slate-100 p-0.5" role="group">
           {ranges.map(({ label, count }) => (
